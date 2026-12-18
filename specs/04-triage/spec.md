@@ -19,6 +19,7 @@ Support staff want one quick, consistent reading of an incoming customer message
 - **R21:** Safety words make the priority `urgent` and need a human: fire, smoke, spark, sparks, shock, burn, burnt, poison, poisoning, vomit, vomiting, sick, hospital, aag, dhuan, dhuaan, bimar, bimaar, ulti (whole words, any capitals).
 - **R22:** Legal or public complaint words make the priority at least `high` and need a human: lawyer, wakeel, court, police, legal, viral, social media, facebook, tiktok.
 - **R23:** The summary is at most 120 characters.
+- Triage also follows G1, G2 and G7: blocked input does not reach the model and returns a fixed blocked result; allowed input is PII-masked before the model call and the returned summary is masked.
 
 ## 4. Acceptance criteria
 - **R19-a:** Given a valid triage result, then it has exactly the fields `category`, `priority`, `language`, `order_id`, `summary`, `needs_human`; category is one of the 6 ticket categories, priority is one of `low`, `normal`, `high`, `urgent`, language is one of `english`, `urdu`, `roman_urdu`, `mixed`, `order_id` defaults to none, summary is text and `needs_human` is a boolean.
@@ -35,6 +36,7 @@ Support staff want one quick, consistent reading of an incoming customer message
 - **R22-b:** Given a message with no safety or legal words, then priority and `needs_human` from the model stay unchanged.
 - **R23-a:** Given a summary longer than 120 characters, when the rules run, then the returned summary has at most 120 characters; a 120-character summary is unchanged and a short summary is unchanged.
 - **R23-b:** Given a summary with line breaks, then the returned summary is one line.
+- **G1/G2/G7:** Given empty, too-long or jailbreak input, then the model is not called and triage returns category `other`, priority `high`, language `english`, order ID none, summary `Blocked message` and `needs_human` true. For allowed input, PII is masked before the model sees the message and in the returned summary.
 
 ## 5. Edge cases
 - Whole-word matching only: "shocked" does not match "shock"; "sparks" is its own listed word; matching is case-insensitive.

@@ -5,7 +5,7 @@
 > A plan says HOW. Do not add new rules here. If a rule is missing, add it to the spec first.
 
 ## 1. Approach
-Put the Pydantic shape and plain-Python rule adjustments in `copilot/triage.py`. The model fills the shape once with structured output; Python then normalizes the order ID and enforces safety, legal and summary rules. Expose it through `copilot.cli triage "message"`, add tests with the scripted fake model, and add triage category scoring to the eval runner.
+Put the Pydantic shape and plain-Python rule adjustments in `copilot/triage.py`. The model fills the shape once with structured output; Python then normalizes the order ID and enforces safety, legal and summary rules. The same entry point applies the blocked-input and PII handling specified in the feature spec. Expose it through `copilot.cli triage "message"`, add tests with the scripted fake model, and add triage category scoring to the eval runner.
 
 ## 2. Files
 | File | New or changed | What it does |
