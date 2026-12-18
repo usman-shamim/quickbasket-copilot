@@ -65,15 +65,41 @@ def _run_turn(agent, config, message, store, input_func, output_func):
         interrupt = result["__interrupt__"][0]
         value = getattr(interrupt, "value", None) or {}
         action_requests = value.get("action_requests", []) if isinstance(value, dict) else []
+        pending_tool_calls = []
+        for message in reversed(result.get("messages", [])):
+            pending_tool_calls = list(getattr(message, "tool_calls", None) or [])
+            if pending_tool_calls:
+                break
         decisions = []
         approval_reasons = {}
         for action in action_requests:
+            action_name = action.get("name")
+            action_args = action.get("args") or {}
+            call_index = next(
+                (
+                    index
+                    for index, call in enumerate(pending_tool_calls)
+                    if call.get("name") == action_name
+                    and call.get("args") == action_args
+                ),
+                None,
+            )
+            if call_index is None:
+                raise RuntimeError(
+                    "Could not match an approval request to its pending tool call."
+                )
+            tool_call = pending_tool_calls.pop(call_index)
+            tool_call_id = action.get("id") or tool_call.get("id")
+            if not tool_call_id:
+                raise RuntimeError(
+                    "The pending approval tool call has no call ID."
+                )
             decision, decision_type, staff_reason = _ask_approval(
                 action, store, input_func, output_func
             )
             decisions.append(decision)
             if decision_type == "approve":
-                approval_reasons[action["id"]] = staff_reason
+                approval_reasons[tool_call_id] = staff_reason
         resume_config = {
             "configurable": {
                 "thread_id": thread_id,

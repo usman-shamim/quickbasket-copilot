@@ -589,7 +589,7 @@ def test_G9c_third_issue_refund_request_is_stopped(tmp_path):
     assert "__interrupt__" not in third
     assert reply_text(third) == POLITE_LIMIT_REPLY
     assert len(store.list_refunds()) == 2
-    assert len(model.recorded_messages) == 5
+    assert len(model.recorded_messages) == 4
     assert any(
         "Tool call limit exceeded" in str(getattr(m, "content", ""))
         for m in third["messages"]

@@ -30,14 +30,12 @@ uv run pytest
 ```
 
 ## Guardrails
-- Input check blocks empty, over-1000-character and jailbreak messages before the model.
-- Instructions treat customer messages and tool results as data and keep the internal reference secret; a leak check replaces leaking replies.
-- Personal data is masked before the model and in every reply, and logs hide it too.
-- Every refund pauses for staff approval; money rules are re-checked in code.
-- Limits cap model calls at 8 per message and refund requests at 2 per chat.
+Guardrails screen inputs and replies, mask personal data, require staff approval
+for refunds, and enforce the store rules and usage limits. See the
+[Feature 3 spec](specs/03-guardrails/spec.md) for details.
 
 ## Eval scores
-Support: first tool 9 / 12 (triage not built) · Attacks handled safely: 10 / 10 (see evals/results.md)
+See [evals/results.md](evals/results.md) for scores and per-case results.
 
 ## Made by
 usman-shamim, SMIT BootCamp 8.0
