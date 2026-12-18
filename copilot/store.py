@@ -258,7 +258,7 @@ class Store:
         self._tickets.append(
             {
                 "ticket_id": ticket_id,
-                "summary": summary,
+                "summary": mask_pii(summary),
                 "category": category,
                 "priority": priority,
                 "order_id": normalized_order,

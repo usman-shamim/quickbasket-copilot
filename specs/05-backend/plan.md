@@ -25,11 +25,11 @@ POST /approve {"thread_id": "chat-1", "decision": "approve", "reason": "Customer
 Responses:
 ```json
 // normal reply
-{"thread_id": "chat-1", "status": "ok", "reply": "Your order QB-1005 is ...", "needs_approval": false, "approval": null, "pending_approvals": []}
+{"thread_id": "chat-1", "status": "ok", "reply": "Your order QB-1005 is ...", "needs_approval": false, "approval": null}
 // refund waiting for staff
 {"thread_id": "chat-1", "status": "approval_required", "reply": null, "needs_approval": true,
  "approval": {"tool": "issue_refund", "order_id": "QB-1001", "sku": "F-102", "reason": "damaged", "amount": 520, "args": {...}},
- "pending_approvals": [...]}
+ }
 ```
 GET endpoints return:
 - `GET /refunds` → JSON list from `store.list_refunds()`

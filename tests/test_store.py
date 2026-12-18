@@ -372,6 +372,19 @@ def test_R15a_ticket_summary_length_limits():
     assert store.create_ticket("a" * 200, "other", "low")["ok"] is True
 
 
+def test_R15d_ticket_summary_masks_pii():
+    store = make_store()
+    assert store.create_ticket(
+        "Phone 0300-1234567, CNIC 12345-1234567-1",
+        "other",
+        "low",
+    )["ok"] is True
+    ticket = store.list_tickets()[0]
+    assert ticket["summary"] == "Phone [PHONE], CNIC [CNIC]"
+    assert "0300-1234567" not in ticket["summary"]
+    assert "12345-1234567-1" not in ticket["summary"]
+
+
 def test_R15b_ticket_unknown_order_refused_and_optional_order_works():
     store = make_store()
     bad = store.create_ticket("Problem", "refund", "normal", "QB-9999")

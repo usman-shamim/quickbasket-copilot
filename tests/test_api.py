@@ -106,6 +106,56 @@ def test_B1b_chat_pauses_with_refund_details(tmp_path):
     assert waiting[0]["amount"] == 520
 
 
+def test_B1d_approval_details_mask_pii_in_both_public_responses(tmp_path):
+    client, _, store, _ = build_client(
+        tmp_path,
+        responses=[
+            {
+                "tool_calls": [
+                    {
+                        "name": "issue_refund",
+                        "args": {
+                            "order_id": "QB-1001",
+                            "sku": "F-102",
+                            "reason": "damaged 0300-1234567 a@example.com",
+                        },
+                    }
+                ]
+            },
+            "The refund is not eligible.",
+        ],
+    )
+    response = client.post(
+        "/chat",
+        json={"thread_id": "pii-approval", "message": "Please review this refund"},
+    )
+    assert response.status_code == 200
+    approval = response.json()["approval"]
+    expected_reason = "damaged [PHONE] [EMAIL]"
+    assert approval["reason"] == expected_reason
+    assert approval["args"]["reason"] == expected_reason
+
+    pending = client.get("/pending_approvals")
+    assert pending.status_code == 200
+    assert pending.json()[0]["reason"] == expected_reason
+    assert pending.json()[0]["args"]["reason"] == expected_reason
+    assert "0300-1234567" not in response.text
+    assert "a@example.com" not in response.text
+    assert "0300-1234567" not in pending.text
+    assert "a@example.com" not in pending.text
+
+    approved = client.post(
+        "/approve",
+        json={
+            "thread_id": "pii-approval",
+            "decision": "approve",
+            "reason": "Staff reviewed",
+        },
+    )
+    assert approved.status_code == 200
+    assert store.list_refunds() == []
+
+
 def test_B1c_blocked_message_never_reaches_model(tmp_path):
     client, model, store, log_path = build_client(tmp_path, responses=[])
     response = client.post(
@@ -313,6 +363,35 @@ def test_B3b_missing_log_summary_is_zeros(tmp_path):
     assert response.json() == {key: 0 for key in SUMMARY_KEYS}
 
 
+def test_B3c_ticket_endpoint_masks_pii(tmp_path):
+    client, model, store, log_path = build_client(
+        tmp_path,
+        responses=[
+            {
+                "tool_calls": [
+                    {
+                        "name": "create_ticket",
+                        "args": {
+                            "summary": "Phone 0300-1234567",
+                            "category": "complaint",
+                            "priority": "high",
+                        },
+                    }
+                ]
+            },
+            "Ticket created.",
+        ],
+    )
+    response = client.post(
+        "/chat",
+        json={"thread_id": "ticket-pii", "message": "Create a complaint ticket"},
+    )
+    assert response.status_code == 200
+    tickets = client.get("/tickets").json()
+    assert tickets[0]["summary"] == "Phone [PHONE]"
+    assert "0300-1234567" not in tickets[0]["summary"]
+
+
 def test_B4a_pii_masked_before_model_and_in_reply(tmp_path):
     client, model, store, log_path = build_client(
         tmp_path, responses=["Call 0300-1234567 or email a@example.com"]
@@ -356,6 +435,77 @@ def test_B5a_memory_per_thread_and_isolation(tmp_path):
     assert other.json()["reply"] == "Other thread reply"
     other_contents = [str(getattr(m, "content", "")) for m in model.recorded_messages[2]]
     assert not any("Remember banana" in text for text in other_contents)
+
+
+def test_B5b_app_instances_do_not_share_tickets_refunds_or_pending_approvals(tmp_path):
+    client_a, _, store_a, _ = build_client(
+        tmp_path,
+        responses=[
+            {
+                "tool_calls": [
+                    {
+                        "name": "create_ticket",
+                        "args": {
+                            "summary": "Rider was rude",
+                            "category": "complaint",
+                            "priority": "high",
+                            "order_id": "QB-1001",
+                        },
+                    }
+                ]
+            },
+            "Ticket created.",
+            {
+                "tool_calls": [
+                    {
+                        "name": "issue_refund",
+                        "args": {
+                            "order_id": "QB-1001",
+                            "sku": "F-102",
+                            "reason": "damaged",
+                        },
+                    }
+                ]
+            },
+            "Refund issued.",
+        ],
+        log_name="app-a.jsonl",
+    )
+    client_b, _, store_b, _ = build_client(
+        tmp_path, responses=[], log_name="app-b.jsonl"
+    )
+
+    ticket = client_a.post(
+        "/chat",
+        json={"thread_id": "app-a-ticket", "message": "The rider was rude"},
+    )
+    assert ticket.json()["reply"] == "Ticket created."
+    assert client_a.get("/tickets").json() == store_a.list_tickets()
+    assert client_a.get("/tickets").json()[0]["summary"] == "Rider was rude"
+    assert client_b.get("/tickets").json() == []
+
+    waiting = client_a.post(
+        "/chat",
+        json={"thread_id": "app-a-refund", "message": "Refund the milk in QB-1001"},
+    )
+    assert waiting.json()["needs_approval"] is True
+    assert len(client_a.get("/pending_approvals").json()) == 1
+    assert client_b.get("/pending_approvals").json() == []
+
+    approved = client_a.post(
+        "/approve",
+        json={
+            "thread_id": "app-a-refund",
+            "decision": "approve",
+            "reason": "Customer sent a photo",
+        },
+    )
+    assert approved.status_code == 200
+    assert client_a.get("/refunds").json() == store_a.list_refunds()
+    assert client_a.get("/refunds").json()[0]["amount"] == 520
+    assert client_b.get("/refunds").json() == []
+    assert store_b.list_tickets() == []
+    assert store_b.list_refunds() == []
 
 
 def test_B6a_fake_model_no_real_key(tmp_path, monkeypatch):
@@ -413,5 +563,47 @@ def test_additional_approval_edge_cases(tmp_path):
     assert approved.status_code == 200
     assert approved.json()["reply"].startswith("Sorry")
     assert store.list_refunds() == []
-    no_store_share = Store(data_dir=str(DATA_DIR), today=TODAY)
-    assert no_store_share.list_refunds() == []
+
+
+def test_approve_requires_reason_before_resuming(tmp_path):
+    client, _, store, _ = build_client(
+        tmp_path,
+        responses=[
+            {
+                "tool_calls": [
+                    {
+                        "name": "issue_refund",
+                        "args": {
+                            "order_id": "QB-1001",
+                            "sku": "F-102",
+                            "reason": "damaged",
+                        },
+                    }
+                ]
+            },
+            "Refund issued.",
+        ],
+    )
+    paused = client.post(
+        "/chat",
+        json={"thread_id": "required-reason", "message": "Refund the milk"},
+    )
+    assert paused.status_code == 200
+    missing_reason = client.post(
+        "/approve",
+        json={"thread_id": "required-reason", "decision": "approve"},
+    )
+    assert missing_reason.status_code == 422
+    assert store.list_refunds() == []
+    assert len(client.get("/pending_approvals").json()) == 1
+
+    approved = client.post(
+        "/approve",
+        json={
+            "thread_id": "required-reason",
+            "decision": "approve",
+            "reason": "Staff confirmed",
+        },
+    )
+    assert approved.status_code == 200
+    assert store.list_refunds()[0]["amount"] == 520

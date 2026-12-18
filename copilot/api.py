@@ -11,9 +11,10 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from pydantic import BaseModel
 
-from copilot.agent import build_agent
+from copilot.agent import _content_text, build_agent
 from copilot.config import get_model
 from copilot.logs import summarize_logs
+from copilot.safety import mask_pii
 from copilot.store import Store
 
 DEFAULT_LOG_PATH = "logs/copilot.jsonl"
@@ -27,22 +28,7 @@ class ChatRequest(BaseModel):
 class ApproveRequest(BaseModel):
     thread_id: str
     decision: str
-    reason: str = ""
-
-
-def _message_text(message: Any) -> str:
-    content = getattr(message, "content", message)
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts = []
-        for block in content:
-            if isinstance(block, str):
-                parts.append(block)
-            elif isinstance(block, dict):
-                parts.append(str(block.get("text", "")))
-        return "".join(parts)
-    return "" if content is None else str(content)
+    reason: str
 
 
 def _pending_tool_calls(result: dict[str, Any]) -> list[dict[str, Any]]:
@@ -71,11 +57,6 @@ def _extract_approvals(result: dict[str, Any], store: Any) -> list[dict[str, Any
                 if call.get("name") == name and call.get("args") == args:
                     matched = call
                     break
-            if matched is None:
-                for call in remaining_calls:
-                    if call.get("name") == name:
-                        matched = call
-                        break
             if matched is not None and matched in remaining_calls:
                 remaining_calls.remove(matched)
             tool_call_id = action.get("id") or (matched or {}).get("id")
@@ -93,7 +74,6 @@ def _extract_approvals(result: dict[str, Any], store: Any) -> list[dict[str, Any
             approvals.append(
                 {
                     "tool": name,
-                    "name": name,
                     "order_id": args.get("order_id"),
                     "sku": args.get("sku"),
                     "reason": args.get("reason"),
@@ -103,6 +83,18 @@ def _extract_approvals(result: dict[str, Any], store: Any) -> list[dict[str, Any
                 }
             )
     return approvals
+
+
+def _public_approval(approval: dict[str, Any]) -> dict[str, Any]:
+    public = {key: value for key, value in approval.items() if key != "tool_call_id"}
+    public["reason"] = mask_pii(public.get("reason"))
+    args = public.get("args")
+    if isinstance(args, dict):
+        public["args"] = {
+            key: mask_pii(value) if isinstance(value, str) else value
+            for key, value in args.items()
+        }
+    return public
 
 
 class _Workspace:
@@ -139,10 +131,7 @@ def _response(thread_id: str, result: dict[str, Any], workspace: _Workspace):
             "thread_id": thread_id,
             "approvals": approvals,
         }
-        public_approvals = [
-            {key: value for key, value in item.items() if key != "tool_call_id"}
-            for item in approvals
-        ]
+        public_approvals = [_public_approval(item) for item in approvals]
         first = public_approvals[0]
         return {
             "thread_id": thread_id,
@@ -150,14 +139,12 @@ def _response(thread_id: str, result: dict[str, Any], workspace: _Workspace):
             "reply": None,
             "needs_approval": True,
             "approval": first,
-            "pending_approval": first,
-            "pending_approvals": public_approvals,
         }
     workspace.pending.pop(thread_id, None)
     reply = ""
     for message in reversed(result.get("messages", [])):
         if getattr(message, "type", None) == "ai":
-            reply = _message_text(message)
+            reply = _content_text(message)
             break
     return {
         "thread_id": thread_id,
@@ -165,8 +152,6 @@ def _response(thread_id: str, result: dict[str, Any], workspace: _Workspace):
         "reply": reply,
         "needs_approval": False,
         "approval": None,
-        "pending_approval": None,
-        "pending_approvals": [],
     }
 
 
@@ -174,11 +159,7 @@ def _pending_list(workspace: _Workspace) -> list[dict[str, Any]]:
     items = []
     for thread_id, entry in workspace.pending.items():
         for approval in entry["approvals"]:
-            item = {
-                key: value
-                for key, value in approval.items()
-                if key != "tool_call_id"
-            }
+            item = _public_approval(approval)
             item["thread_id"] = thread_id
             items.append(item)
     return items
@@ -204,10 +185,6 @@ def create_app(
     workspace = _Workspace(model=model, store=store, log_path=log_path)
     app.state.workspace = workspace
 
-    @app.get("/health")
-    def health():
-        return {"ok": True}
-
     @app.post("/chat")
     def chat(request: ChatRequest):
         with workspace.lock:
@@ -221,12 +198,7 @@ def create_app(
 
     @app.post("/approve")
     def approve(request: ApproveRequest):
-        decision = request.decision.strip().lower()
-        if decision in {"approve", "approved"}:
-            normalized = "approve"
-        elif decision in {"reject", "rejected"}:
-            normalized = "reject"
-        else:
+        if request.decision not in {"approve", "reject"}:
             raise HTTPException(
                 status_code=400, detail="decision must be approve or reject"
             )
@@ -238,7 +210,7 @@ def create_app(
                     detail="No pending approval for this thread",
                 )
             approvals = entry["approvals"]
-            if normalized == "approve":
+            if request.decision == "approve":
                 decisions = [{"type": "approve"} for _ in approvals]
                 approval_reasons = {
                     item["tool_call_id"]: request.reason
@@ -291,9 +263,3 @@ def create_app(
 
 
 app = create_app()
-
-
-if __name__ == "__main__":
-    import uvicorn
-
-    uvicorn.run("copilot.api:app", host="127.0.0.1", port=8000)
