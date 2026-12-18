@@ -123,7 +123,7 @@ def triage_message(text: str, model: Any) -> TicketTriage:
             category="other",
             priority="high",
             language="english",
-            order_id=_order_id_from_message(text),
+            order_id=None,
             summary="Blocked message",
             needs_human=True,
         )
