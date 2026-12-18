@@ -51,10 +51,12 @@ def _extract_approvals(result: dict[str, Any], store: Any) -> list[dict[str, Any
             if not isinstance(action, dict):
                 continue
             name = action.get("name")
-            args = action.get("args") or {}
+            raw_args = action.get("args")
+            args = raw_args if isinstance(raw_args, dict) else {}
+            match_args = raw_args if raw_args is not None else {}
             matched = None
             for call in remaining_calls:
-                if call.get("name") == name and call.get("args") == args:
+                if call.get("name") == name and call.get("args") == match_args:
                     matched = call
                     break
             if matched is not None and matched in remaining_calls:
@@ -237,11 +239,11 @@ def create_app(
                     Command(resume={"decisions": decisions}),
                     config=config,
                 )
-            except Exception as exc:
+            except Exception:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Could not resume chat: {exc}",
-                ) from exc
+                    detail="Could not resume chat",
+                ) from None
             return _response(request.thread_id, result, workspace)
 
     @app.get("/refunds")

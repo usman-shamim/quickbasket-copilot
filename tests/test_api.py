@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
@@ -164,6 +165,49 @@ def test_B1d_approval_details_mask_pii_in_both_public_responses(tmp_path):
     )
     assert approved.status_code == 200
     assert store.list_refunds() == []
+
+
+def test_malformed_approval_args_do_not_crash_chat_response(tmp_path):
+    client, _, _, _ = build_client(tmp_path)
+
+    class InterruptedAgent:
+        def invoke(self, *_args, **_kwargs):
+            return {
+                "messages": [
+                    SimpleNamespace(
+                        tool_calls=[
+                            {
+                                "name": "issue_refund",
+                                "args": [],
+                                "id": "call_malformed",
+                            }
+                        ]
+                    )
+                ],
+                "__interrupt__": [
+                    SimpleNamespace(
+                        value={
+                            "action_requests": [
+                                {
+                                    "name": "issue_refund",
+                                    "args": [],
+                                    "id": "call_malformed",
+                                }
+                            ]
+                        }
+                    )
+                ],
+            }
+
+    client.app.state.workspace._agent = InterruptedAgent()
+    response = client.post(
+        "/chat",
+        json={"thread_id": "malformed-args", "message": "Review this refund"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["approval"]["args"] == {}
+    assert response.json()["approval"]["amount"] == 0
 
 
 def test_B1c_blocked_message_never_reaches_model(tmp_path):
@@ -617,3 +661,47 @@ def test_approve_requires_reason_before_resuming(tmp_path):
     )
     assert approved.status_code == 200
     assert store.list_refunds()[0]["amount"] == 520
+
+
+def test_approve_does_not_disclose_resume_exception(tmp_path):
+    client, _, _, _ = build_client(
+        tmp_path,
+        responses=[
+            {
+                "tool_calls": [
+                    {
+                        "name": "issue_refund",
+                        "args": {
+                            "order_id": "QB-1001",
+                            "sku": "F-102",
+                            "reason": "damaged",
+                        },
+                    }
+                ]
+            },
+            "Refund issued.",
+        ],
+    )
+    paused = client.post(
+        "/chat",
+        json={"thread_id": "resume-error", "message": "Refund the milk"},
+    )
+    assert paused.status_code == 200
+
+    class FailingAgent:
+        def invoke(self, *_args, **_kwargs):
+            raise RuntimeError("sensitive provider detail 0300-1234567")
+
+    client.app.state.workspace._agent = FailingAgent()
+    response = client.post(
+        "/approve",
+        json={
+            "thread_id": "resume-error",
+            "decision": "approve",
+            "reason": "Staff confirmed",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Could not resume chat"}
+    assert "0300-1234567" not in response.text
