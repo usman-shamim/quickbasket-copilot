@@ -8,10 +8,15 @@ dependencies = [
     "langgraph",
     "langchain-openai",
     "python-dotenv",
+    "fastapi>=0.168.3",
+    "uvicorn>=0.58.0",
 ]
 
 [dependency-groups]
-dev = ["pytest"]
+dev = [
+    "httpx>=0.29.0",
+    "pytest",
+]
 
 [tool.uv]
 package = false
