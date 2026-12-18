@@ -14,6 +14,7 @@ from copilot.agent import build_agent
 from copilot.config import get_model
 from copilot.logs import summarize_logs
 from copilot.store import Store
+from copilot.triage import triage_message
 
 DEFAULT_LOG_PATH = "logs/copilot.jsonl"
 
@@ -235,17 +236,30 @@ def command_logs(last: int | None = None, log_path: str | None = None) -> None:
         print(_format_log_line(line))
 
 
+def command_triage(message: str, model=None):
+    """Classify one customer message and print its triage fields as JSON."""
+    if model is None:
+        model = get_model()
+    result = triage_message(message, model)
+    print(json.dumps(result.model_dump(), ensure_ascii=False, indent=2))
+    return result
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="copilot.cli")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("chat", help="staff terminal chat")
     logs_parser = sub.add_parser("logs", help="show the summary or recent log lines")
     logs_parser.add_argument("--last", type=int, default=None)
+    triage_parser = sub.add_parser("triage", help="classify one customer message")
+    triage_parser.add_argument("message")
     args = parser.parse_args(argv)
     if args.command == "chat":
         run_chat()
     elif args.command == "logs":
         command_logs(args.last)
+    elif args.command == "triage":
+        command_triage(args.message)
     return 0
 
 
