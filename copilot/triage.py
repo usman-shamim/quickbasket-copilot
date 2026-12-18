@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from copilot.safety import check_input, mask_pii
 from copilot.store import normalize_order_id
 
 TicketCategory = Literal[
@@ -116,7 +117,17 @@ def apply_priority_rules(triage: TicketTriage, text: str) -> TicketTriage:
 
 
 def triage_message(text: str, model: Any) -> TicketTriage:
-    """Classify one message: model structured output once, then Python rules."""
+    """Classify one message: input checks, PII masking, model once, rules."""
+    if check_input(text) is not None:
+        return TicketTriage(
+            category="other",
+            priority="high",
+            language="english",
+            order_id=_order_id_from_message(text),
+            summary="Blocked message",
+            needs_human=True,
+        )
+    masked_input = mask_pii(text)
     structured = model.with_structured_output(TicketTriage)
     prompt = [
         {
@@ -128,9 +139,11 @@ def triage_message(text: str, model: Any) -> TicketTriage:
                 "summary, and whether a human must handle it."
             ),
         },
-        {"role": "user", "content": text},
+        {"role": "user", "content": masked_input},
     ]
     result = structured.invoke(prompt)
     if not isinstance(result, TicketTriage):
         result = TicketTriage.model_validate(result)
-    return apply_priority_rules(result, text)
+    masked_summary = mask_pii(result.summary)
+    triage = result.model_copy(update={"summary": masked_summary})
+    return apply_priority_rules(triage, text)
