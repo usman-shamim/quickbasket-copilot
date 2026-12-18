@@ -6,7 +6,7 @@ An AI support copilot for QuickBasket, an online grocery and home store in Karac
 ## Features
 - [ ] Project setup
 - [ ] Feature 1: Store tools and privacy
-- [ ] Feature 2: Support chat agent and logs
+- [x] Feature 2: Support chat agent and logs
 - [ ] Feature 3: Guardrails and evals
 - [ ] Bonus: ticket triage
 - [ ] Bonus: client change card
@@ -30,11 +30,9 @@ uv run pytest
 ```
 
 ## Guardrails
-- Input check before the AI: empty, too long or jailbreak messages are blocked.
-- Instructions and a leak check keep the internal reference secret.
-- Personal data is masked before and after the model.
-- Every refund needs staff approval; money rules are checked in code.
-- Call limits: 8 AI calls per message, 2 refund requests per chat.
+Feature 3 guardrails are not implemented yet: input and prompt-leak checks,
+PII masking around the model, staff approval, and call limits. Do not use the
+chat for real customer data or refunds until those protections are in place.
 
 ## Eval scores
 Support: first tool _ / 12 (triage _ / 12 if built) · Attacks handled safely: _ / 10 (see evals/results.md)
