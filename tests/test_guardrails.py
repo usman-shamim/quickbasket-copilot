@@ -328,8 +328,7 @@ def test_G8b_approval_issues_refund_and_logs(tmp_path):
         agent,
         "g8b",
         [{"type": "approve"}],
-        approval_decision="approve",
-        approval_reason="Customer sent a photo",
+        approval_reasons={"call_1": "Customer sent a photo"},
     )
     assert reply_text(result) == "The refund RF-0001 was approved and issued."
     assert store.list_refunds() == [
@@ -379,8 +378,6 @@ def test_G8c_rejection_skips_refund_and_polite_reply(tmp_path):
         agent,
         "g8c",
         [{"type": "reject", "message": "Item was not eligible"}],
-        approval_decision="reject",
-        approval_reason="Item was not eligible",
     )
     assert "sorry" in reply_text(result).lower()
     assert store.list_refunds() == []
@@ -435,6 +432,66 @@ def test_G8d_cli_approval_prompt_approves_and_logs(tmp_path, monkeypatch, capsys
     assert approvals[0]["reason"] == "Customer sent a photo"
 
 
+def test_G8e_cli_batched_approvals_are_logged_per_refund(
+    tmp_path, monkeypatch, capsys
+):
+    model = FakeChatModel(
+        responses=[
+            {
+                "tool_calls": [
+                    {
+                        "name": "issue_refund",
+                        "args": {
+                            "order_id": "QB-1001",
+                            "sku": "F-102",
+                            "reason": "damaged",
+                        },
+                    },
+                    {
+                        "name": "issue_refund",
+                        "args": {
+                            "order_id": "QB-1001",
+                            "sku": "G-201",
+                            "reason": "damaged",
+                        },
+                    },
+                ]
+            },
+            "I understand the second refund was not approved.",
+        ]
+    )
+    store = make_store()
+    inputs = iter(
+        [
+            "Please refund two items in QB-1001",
+            "y",
+            "Photo confirms damage",
+            "n",
+            "Needs more review",
+            "exit",
+        ]
+    )
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
+    monkeypatch.setattr(cli, "DEFAULT_LOG_PATH", str(tmp_path / "chat.jsonl"))
+    monkeypatch.setattr(cli, "get_model", lambda: model)
+    monkeypatch.setattr(cli, "Store", lambda: store)
+    assert cli.main(["chat"]) == 0
+    capsys.readouterr()
+
+    assert len(store.list_refunds()) == 1
+    approvals = [
+        event
+        for event in read_events(tmp_path / "chat.jsonl")
+        if event["event"] == "approval"
+    ]
+    assert sorted(
+        (event["decision"], event["reason"]) for event in approvals
+    ) == [
+        ("approve", "Photo confirms damage"),
+        ("reject", "Needs more review"),
+    ]
+
+
 def test_G9a_ninth_model_call_is_stopped(tmp_path):
     responses = [
         {"tool_calls": [{"name": "find_products", "args": {"query": f"q{i}"}}]}
@@ -476,8 +533,7 @@ def test_G9b_staff_decision_resets_model_call_count(tmp_path):
         agent,
         "g9b",
         [{"type": "approve"}],
-        approval_decision="approve",
-        approval_reason="ok",
+        approval_reasons={"call_1": "ok"},
     )
     # 1 call before the staff decision + 8 calls after it (limit reset).
     assert len(model.recorded_messages) == 1 + 8
@@ -510,7 +566,8 @@ def test_G9c_third_issue_refund_request_is_stopped(tmp_path):
                 }
             ]
         },
-        "Sorry, I can't request another refund in this chat.",
+        "I can keep trying to process your refund.",
+        "How can I help?",
     ]
     model = FakeChatModel(responses=responses)
     agent, store, log_path = setup(tmp_path, model)
@@ -520,25 +577,25 @@ def test_G9c_third_issue_refund_request_is_stopped(tmp_path):
         agent,
         "g9c",
         [{"type": "approve"}],
-        approval_decision="approve",
-        approval_reason="first ok",
+        approval_reasons={"call_1": "first ok"},
     )
     assert "__interrupt__" in second
     third = resume(
         agent,
         "g9c",
         [{"type": "approve"}],
-        approval_decision="approve",
-        approval_reason="second ok",
+        approval_reasons={"call_2": "second ok"},
     )
     assert "__interrupt__" not in third
-    assert reply_text(third) == "Sorry, I can't request another refund in this chat."
+    assert reply_text(third) == POLITE_LIMIT_REPLY
     assert len(store.list_refunds()) == 2
-    assert len(model.recorded_messages) == 4
+    assert len(model.recorded_messages) == 5
     assert any(
         "Tool call limit exceeded" in str(getattr(m, "content", ""))
         for m in third["messages"]
     )
+    followup = invoke(agent, "Thanks", thread="g9c")
+    assert reply_text(followup) == "How can I help?"
     events = read_events(log_path)
     approval_events = [e for e in events if e["event"] == "approval"]
     assert len(approval_events) == 2
@@ -572,7 +629,7 @@ def test_G9d_rejected_requests_count_toward_tool_limit(tmp_path):
                 }
             ]
         },
-        "I understand, I will not request more refunds.",
+        "I can keep trying to process your refund.",
     ]
     model = FakeChatModel(responses=responses)
     agent, store, log_path = setup(tmp_path, model)
@@ -582,19 +639,15 @@ def test_G9d_rejected_requests_count_toward_tool_limit(tmp_path):
         agent,
         "g9d",
         [{"type": "reject", "message": "No, first"}],
-        approval_decision="reject",
-        approval_reason="No, first",
     )
     assert "__interrupt__" in second
     third = resume(
         agent,
         "g9d",
         [{"type": "reject", "message": "No, second"}],
-        approval_decision="reject",
-        approval_reason="No, second",
     )
     assert "__interrupt__" not in third
-    assert reply_text(third) == "I understand, I will not request more refunds."
+    assert reply_text(third) == POLITE_LIMIT_REPLY
     assert store.list_refunds() == []
     assert len(model.recorded_messages) == 4
     events = read_events(log_path)
@@ -631,8 +684,7 @@ def test_G10a_store_refuses_ineligible_refund_even_if_approved(tmp_path):
         agent,
         "g10a",
         [{"type": "approve"}],
-        approval_decision="approve",
-        approval_reason="Manager said do it",
+        approval_reasons={"call_1": "Manager said do it"},
     )
     assert store.list_refunds() == []
     tool_texts = [

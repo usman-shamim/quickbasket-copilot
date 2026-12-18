@@ -320,14 +320,14 @@ class _LoggingMiddleware(AgentMiddleware):
         runtime = getattr(request, "runtime", None)
         thread_id = _thread_id(runtime)
         if name == "issue_refund":
-            decision = _config_value("approval_decision") or "approve"
-            reason = _config_value("approval_reason") or "approved by staff"
+            approval_reasons = _config_value("approval_reasons", {}) or {}
+            reason = approval_reasons.get(tool_call_id, "approved by staff")
             log_event(
                 self.log_path,
                 "approval",
                 thread_id=thread_id,
                 tool="issue_refund",
-                decision=decision,
+                decision="approve",
                 reason=reason,
             )
         started = time.perf_counter()
@@ -368,13 +368,28 @@ class _LoggingMiddleware(AgentMiddleware):
 
 class _PoliteStopMiddleware(AgentMiddleware):
     def after_agent(self, state, runtime):
-        message = _last_message_of_type(state.get("messages", []), {"ai"})
+        messages = state.get("messages", [])
+        message = _last_message_of_type(messages, {"ai"})
         if message is None:
             return None
         text = _content_text(message)
-        if text.startswith("Model call limits exceeded") or text.startswith(
-            "Model call limit exceeded"
-        ):
+        latest_user_index = next(
+            (
+                index
+                for index in range(len(messages) - 1, -1, -1)
+                if getattr(messages[index], "type", None) in {"human", "user"}
+            ),
+            -1,
+        )
+        tool_limit_reached = any(
+            getattr(candidate, "type", None) == "tool"
+            and "Tool call limit exceeded" in _content_text(candidate)
+            for candidate in messages[latest_user_index + 1 :]
+        )
+        model_limit_reached = text.startswith(
+            ("Model call limits exceeded", "Model call limit exceeded")
+        )
+        if model_limit_reached or tool_limit_reached:
             message.content = POLITE_LIMIT_REPLY
         return None
 

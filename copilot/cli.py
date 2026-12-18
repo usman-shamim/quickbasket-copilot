@@ -66,23 +66,18 @@ def _run_turn(agent, config, message, store, input_func, output_func):
         value = getattr(interrupt, "value", None) or {}
         action_requests = value.get("action_requests", []) if isinstance(value, dict) else []
         decisions = []
-        approve_reason = ""
-        decision_types = []
+        approval_reasons = {}
         for action in action_requests:
             decision, decision_type, staff_reason = _ask_approval(
                 action, store, input_func, output_func
             )
             decisions.append(decision)
-            decision_types.append(decision_type)
-            if decision_type == "approve" and not approve_reason:
-                approve_reason = staff_reason
+            if decision_type == "approve":
+                approval_reasons[action["id"]] = staff_reason
         resume_config = {
             "configurable": {
                 "thread_id": thread_id,
-                "approval_decision": "approve"
-                if decision_types and all(kind == "approve" for kind in decision_types)
-                else "reject",
-                "approval_reason": approve_reason,
+                "approval_reasons": approval_reasons,
             }
         }
         result = agent.invoke(
