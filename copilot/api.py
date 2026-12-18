@@ -87,18 +87,34 @@ def _extract_approvals(result: dict[str, Any], store: Any) -> list[dict[str, Any
     return approvals
 
 
+def _mask_public_value(value: Any) -> Any:
+    if isinstance(value, str):
+        return mask_pii(value)
+    if isinstance(value, dict):
+        return {
+            mask_pii(key) if isinstance(key, str) else key: _mask_public_value(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [_mask_public_value(item) for item in value]
+    return value
+
+
 def _public_approval(approval: dict[str, Any]) -> dict[str, Any]:
     public = {key: value for key, value in approval.items() if key != "tool_call_id"}
     public["order_id"] = mask_pii(public.get("order_id"))
     public["sku"] = mask_pii(public.get("sku"))
     public["reason"] = mask_pii(public.get("reason"))
-    args = public.get("args")
-    if isinstance(args, dict):
-        public["args"] = {
-            key: mask_pii(value) if isinstance(value, str) else value
-            for key, value in args.items()
-        }
+    public["args"] = _mask_public_value(public.get("args"))
     return public
+
+
+def _validate_thread_id(thread_id: str) -> None:
+    if mask_pii(thread_id) != thread_id:
+        raise HTTPException(
+            status_code=400,
+            detail="thread_id must not contain personal data",
+        )
 
 
 class _Workspace:
@@ -191,6 +207,7 @@ def create_app(
 
     @app.post("/chat")
     def chat(request: ChatRequest):
+        _validate_thread_id(request.thread_id)
         with workspace.lock:
             agent = workspace.get_agent()
             config = {"configurable": {"thread_id": request.thread_id}}
@@ -202,6 +219,7 @@ def create_app(
 
     @app.post("/approve")
     def approve(request: ApproveRequest):
+        _validate_thread_id(request.thread_id)
         if request.decision not in {"approve", "reject"}:
             raise HTTPException(
                 status_code=400, detail="decision must be approve or reject"

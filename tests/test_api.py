@@ -167,6 +167,74 @@ def test_B1d_approval_details_mask_pii_in_both_public_responses(tmp_path):
     assert store.list_refunds() == []
 
 
+def test_nested_approval_pii_is_masked_in_both_public_responses(tmp_path):
+    client, _, _, _ = build_client(tmp_path)
+    tool_args = {
+        "order_id": "QB-1001",
+        "sku": "F-102",
+        "reason": "damaged",
+        "metadata": {
+            "contact": "0300-1234567",
+            "history": ["a@example.com"],
+        },
+    }
+
+    class InterruptedAgent:
+        def invoke(self, *_args, **_kwargs):
+            return {
+                "messages": [
+                    SimpleNamespace(
+                        tool_calls=[
+                            {
+                                "name": "issue_refund",
+                                "args": tool_args,
+                                "id": "call_nested",
+                            }
+                        ]
+                    )
+                ],
+                "__interrupt__": [
+                    SimpleNamespace(
+                        value={
+                            "action_requests": [
+                                {
+                                    "name": "issue_refund",
+                                    "args": tool_args,
+                                    "id": "call_nested",
+                                }
+                            ]
+                        }
+                    )
+                ],
+            }
+
+    client.app.state.workspace._agent = InterruptedAgent()
+    response = client.post(
+        "/chat",
+        json={"thread_id": "nested-pii", "message": "Review this refund"},
+    )
+
+    expected_metadata = {
+        "contact": "[PHONE]",
+        "history": ["[EMAIL]"],
+    }
+    assert response.status_code == 200
+    assert response.json()["approval"]["args"]["metadata"] == expected_metadata
+    pending = client.get("/pending_approvals")
+    assert pending.status_code == 200
+    assert pending.json()[0]["args"]["metadata"] == expected_metadata
+    assert "0300-1234567" not in response.text
+    assert "a@example.com" not in response.text
+    assert "0300-1234567" not in pending.text
+    assert "a@example.com" not in pending.text
+    assert (
+        client.app.state.workspace.pending["nested-pii"]["approvals"][0]["args"][
+            "metadata"
+        ]["contact"]
+        == "0300-1234567"
+    )
+
+
 def test_malformed_approval_args_do_not_crash_chat_response(tmp_path):
     client, _, _, _ = build_client(tmp_path)
 
@@ -650,7 +718,6 @@ def test_approve_requires_reason_before_resuming(tmp_path):
     assert missing_reason.status_code == 422
     assert store.list_refunds() == []
     assert len(client.get("/pending_approvals").json()) == 1
-
     approved = client.post(
         "/approve",
         json={
@@ -661,6 +728,27 @@ def test_approve_requires_reason_before_resuming(tmp_path):
     )
     assert approved.status_code == 200
     assert store.list_refunds()[0]["amount"] == 520
+
+
+def test_pii_thread_ids_are_rejected_without_echoing_them(tmp_path):
+    client, model, _, _ = build_client(tmp_path)
+    thread_id = "0300-1234567"
+
+    chat_response = client.post(
+        "/chat",
+        json={"thread_id": thread_id, "message": "Hello"},
+    )
+    approve_response = client.post(
+        "/approve",
+        json={"thread_id": thread_id, "decision": "approve", "reason": "Reviewed"},
+    )
+
+    assert chat_response.status_code == 400
+    assert approve_response.status_code == 400
+    assert thread_id not in chat_response.text
+    assert thread_id not in approve_response.text
+    assert model.recorded_messages == []
+    assert client.get("/pending_approvals").json() == []
 
 
 def test_approve_does_not_disclose_resume_exception(tmp_path):
