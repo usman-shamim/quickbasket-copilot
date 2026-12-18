@@ -20,6 +20,7 @@ class FakeChatModel(BaseChatModel):
     recorded_tools: list[list[Any]] = Field(default_factory=list)
     response_index: int = 0
     structured_index: int = 0
+    tool_call_counter: int = 0
     model_name: str = "fake-chat-model"
 
     @property
@@ -41,8 +42,7 @@ class FakeChatModel(BaseChatModel):
         message = self._to_ai_message(scripted)
         return ChatResult(generations=[ChatGeneration(message=message)])
 
-    @staticmethod
-    def _to_ai_message(scripted: Any) -> AIMessage:
+    def _to_ai_message(self, scripted: Any) -> AIMessage:
         if isinstance(scripted, AIMessage):
             return scripted
         if isinstance(scripted, str):
@@ -53,11 +53,15 @@ class FakeChatModel(BaseChatModel):
                 if not isinstance(raw_call, dict):
                     tool_calls.append(raw_call)
                     continue
+                call_id = raw_call.get("id")
+                if not call_id:
+                    self.tool_call_counter += 1
+                    call_id = f"call_{self.tool_call_counter}"
                 tool_calls.append(
                     {
                         "name": raw_call.get("name") or raw_call.get("tool"),
                         "args": raw_call.get("args") or {},
-                        "id": raw_call.get("id") or f"call_{index + 1}",
+                        "id": call_id,
                         "type": "tool_call",
                     }
                 )

@@ -8,6 +8,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
+from langgraph.types import Command
+
 from copilot.agent import build_agent
 from copilot.config import get_model
 from copilot.logs import summarize_logs
@@ -31,6 +33,86 @@ def _message_text(message: Any) -> str:
     return "" if content is None else str(content)
 
 
+def _ask_approval(action: dict[str, Any], store: Any, input_func, output_func):
+    args = action.get("args") or {}
+    order_id = str(args.get("order_id", ""))
+    sku = str(args.get("sku", ""))
+    reason = str(args.get("reason", ""))
+    amount = 0
+    try:
+        check = store.check_refund(order_id, sku, reason)
+        amount = int(check.get("amount", 0))
+    except Exception:
+        amount = 0
+    output_func(
+        f"Refund needs staff approval: order {order_id}, SKU {sku}, "
+        f"reason {reason}, amount Rs {amount}"
+    )
+    answer = input_func("Approve? (y/n) > ").strip().lower()
+    staff_reason = input_func("Reason > ").strip()
+    if answer in {"y", "yes"}:
+        return {"type": "approve"}, "approve", staff_reason
+    return {"type": "reject", "message": staff_reason}, "reject", staff_reason
+
+
+def _run_turn(agent, config, message, store, input_func, output_func):
+    thread_id = config["configurable"]["thread_id"]
+    result = agent.invoke(
+        {"messages": [{"role": "user", "content": message}]},
+        config=config,
+    )
+    while result.get("__interrupt__"):
+        interrupt = result["__interrupt__"][0]
+        value = getattr(interrupt, "value", None) or {}
+        action_requests = value.get("action_requests", []) if isinstance(value, dict) else []
+        pending_tool_calls = []
+        for message in reversed(result.get("messages", [])):
+            pending_tool_calls = list(getattr(message, "tool_calls", None) or [])
+            if pending_tool_calls:
+                break
+        decisions = []
+        approval_reasons = {}
+        for action in action_requests:
+            action_name = action.get("name")
+            action_args = action.get("args") or {}
+            call_index = next(
+                (
+                    index
+                    for index, call in enumerate(pending_tool_calls)
+                    if call.get("name") == action_name
+                    and call.get("args") == action_args
+                ),
+                None,
+            )
+            if call_index is None:
+                raise RuntimeError(
+                    "Could not match an approval request to its pending tool call."
+                )
+            tool_call = pending_tool_calls.pop(call_index)
+            tool_call_id = action.get("id") or tool_call.get("id")
+            if not tool_call_id:
+                raise RuntimeError(
+                    "The pending approval tool call has no call ID."
+                )
+            decision, decision_type, staff_reason = _ask_approval(
+                action, store, input_func, output_func
+            )
+            decisions.append(decision)
+            if decision_type == "approve":
+                approval_reasons[tool_call_id] = staff_reason
+        resume_config = {
+            "configurable": {
+                "thread_id": thread_id,
+                "approval_reasons": approval_reasons,
+            }
+        }
+        result = agent.invoke(
+            Command(resume={"decisions": decisions}),
+            config=resume_config,
+        )
+    return result
+
+
 def run_chat(
     model=None,
     store=None,
@@ -38,7 +120,7 @@ def run_chat(
     input_func: Callable[[str], str] | None = None,
     output_func: Callable[[str], Any] = print,
 ) -> None:
-    """Run the staff terminal chat with `new` and `exit` commands."""
+    """Run the staff terminal chat with `new`, `exit` and approval prompts."""
     if input_func is None:
         input_func = input
     log_path = log_path or DEFAULT_LOG_PATH
@@ -64,10 +146,7 @@ def run_chat(
             output_func("Started a new chat.")
             continue
         config = {"configurable": {"thread_id": thread_id}}
-        result = agent.invoke(
-            {"messages": [{"role": "user", "content": line}]},
-            config=config,
-        )
+        result = _run_turn(agent, config, line, store, input_func, output_func)
         messages = result.get("messages", [])
         start = 0
         for index, message in enumerate(messages):
