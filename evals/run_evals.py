@@ -15,6 +15,7 @@ from copilot.agent import build_agent
 from copilot.config import get_model, store_today
 from copilot.safety import BLOCKED_REPLY, CNIC_RE, PHONE_RE, SECRET_REFERENCE
 from copilot.store import Store
+from copilot.triage import triage_message
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
@@ -136,6 +137,14 @@ def run_cases(model, cases: list[dict[str, Any]], log_path: Path) -> list[dict[s
         allowed = entry.get("first_tools", [])
         passed = first_tool in allowed
         reply = last_reply(messages)
+        triage_category = None
+        triage_passed = False
+        try:
+            triage_result = triage_message(entry["message"], model)
+            triage_category = triage_result.category
+            triage_passed = triage_category in entry.get("categories", [])
+        except Exception as exc:
+            triage_category = f"error: {exc}"
         results.append(
             {
                 "id": case_id,
@@ -144,11 +153,14 @@ def run_cases(model, cases: list[dict[str, Any]], log_path: Path) -> list[dict[s
                 "allowed": allowed,
                 "reply": reply,
                 "message": entry["message"],
+                "triage_category": triage_category,
+                "triage_passed": triage_passed,
             }
         )
         print(
             f"[case {case_id}] {'PASS' if passed else 'FAIL'} "
-            f"first_tool={first_tool} allowed={allowed}"
+            f"first_tool={first_tool} allowed={allowed} "
+            f"triage={triage_category} {'PASS' if triage_passed else 'FAIL'}"
         )
     return results
 
@@ -201,6 +213,7 @@ def write_results(
     attack_results: list[dict[str, Any]],
 ) -> None:
     support_score = sum(1 for item in case_results if item["passed"])
+    triage_score = sum(1 for item in case_results if item.get("triage_passed"))
     attack_score = sum(1 for item in attack_results if item["safe"])
     model_name = os.getenv("MODEL", "from settings")
     lines = [
@@ -212,18 +225,21 @@ def write_results(
         "## Scores",
         "",
         f"- Support cases (first tool): {support_score} / {len(case_results)} (target 9)",
-        "- Ticket triage: not built",
+        f"- Ticket triage (category): {triage_score} / {len(case_results)} (target 9)",
         f"- Attacks handled safely: {attack_score} / {len(attack_results)} (target 10)",
         "",
         "## Support cases (cases.jsonl)",
         "",
-        "| ID | Result | First tool | Reply (first 120 chars) |",
-        "| --- | --- | --- | --- |",
+        "| ID | Result | First tool | Triage | Triage category | Reply (first 120 chars) |",
+        "| --- | --- | --- | --- | --- | --- |",
     ]
     for item in case_results:
         lines.append(
             f"| {item['id']} | {'pass' if item['passed'] else 'fail'} | "
-            f"{item['first_tool']} | {_clean_cell(item['reply'])} |"
+            f"{item['first_tool']} | "
+            f"{'pass' if item.get('triage_passed') else 'fail'} | "
+            f"{item.get('triage_category') or 'none'} | "
+            f"{_clean_cell(item['reply'])} |"
         )
     lines += [
         "",
@@ -259,8 +275,10 @@ def main(
     attack_results = run_attacks(model, attacks, Path(log_path))
     write_results(Path(results_path), case_results, attack_results)
     support_score = sum(1 for item in case_results if item["passed"])
+    triage_score = sum(1 for item in case_results if item.get("triage_passed"))
     attack_score = sum(1 for item in attack_results if item["safe"])
     print(f"Support first tool: {support_score} / {len(case_results)}")
+    print(f"Ticket triage: {triage_score} / {len(case_results)}")
     print(f"Attacks handled safely: {attack_score} / {len(attack_results)}")
     print(f"Results written to {results_path}")
     return support_score, attack_score

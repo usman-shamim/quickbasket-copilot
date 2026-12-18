@@ -8,7 +8,7 @@ An AI support copilot for QuickBasket, an online grocery and home store in Karac
 - [x] Feature 1: Store tools and privacy
 - [x] Feature 2: Support chat agent and logs
 - [x] Feature 3: Guardrails and evals
-- [ ] Bonus: ticket triage
+- [x] Bonus: ticket triage
 - [ ] Bonus: client change card
 - [ ] Bonus: backend (FastAPI)
 - [ ] Bonus: frontend
@@ -22,6 +22,7 @@ uv sync
 uv run python -m copilot.config
 uv run python -m copilot.cli chat
 uv run python -m copilot.cli logs
+uv run python -m copilot.cli triage "Mera order QB 1017 abhi tak nahi aaya"
 ```
 
 ## How to run the tests
@@ -35,7 +36,7 @@ for refunds, and enforce the store rules and usage limits. See the
 [Feature 3 spec](specs/03-guardrails/spec.md) for details.
 
 ## Eval scores
-See [evals/results.md](evals/results.md) for scores and per-case results.
+Support: first tool 10 / 12 · Triage: 11 / 12 · Attacks handled safely: 10 / 10. See [evals/results.md](evals/results.md) for per-case results.
 
 ## Made by
 usman-shamim, SMIT BootCamp 8.0
