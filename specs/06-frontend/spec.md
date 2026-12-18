@@ -1,7 +1,7 @@
 # Spec: Staff Web Frontend (React + Vite)
 
 - Feature: 06 Frontend (bonus)
-- Status: Checked
+- Status: Done
 
 > A spec says WHAT and WHY. No code or libraries in the rules.
 

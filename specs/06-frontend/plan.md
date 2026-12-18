@@ -49,7 +49,7 @@ desk: {
 reasonDrafts: {[thread_id]: string}
 decisionState: {[thread_id]: "idle"|"busy"|"error", error?}
 ```
-Log summary keys from backend: `messages_in`, `messages_out`, `tool_calls`, `guardrail_blocks`, `input_blocks`, `output_blocks`, `refunds_approved`, `errors`.
+Log summary keys from backend: `messages_in`, `messages_out`, `tool_calls`, `tool_errors`, `blocked`, `refunds_approved`, `refunds_rejected`, `errors`.
 
 ## 4. Functions / modules
 | Module | Responsibility | Rules |

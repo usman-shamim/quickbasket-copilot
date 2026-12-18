@@ -11,7 +11,7 @@ An AI support copilot for QuickBasket, an online grocery and home store in Karac
 - [x] Bonus: ticket triage
 - [ ] Bonus: client change card
 - [x] Bonus: backend (FastAPI)
-- [ ] Bonus: frontend
+- [x] Bonus: frontend
 - [ ] Bonus: tracing (LangSmith)
 - [ ] Bonus: GitHub test check
 
@@ -28,6 +28,15 @@ uv run uvicorn copilot.api:app --reload
 
 API endpoints: `POST /chat`, `POST /approve`, `GET /refunds`, `GET /tickets`,
 `GET /logs/summary`, and `GET /pending_approvals`.
+
+Staff web desk (React + Vite):
+```bash
+cd frontend
+npm install
+npm run dev
+# production build: npm run build
+```
+Set `VITE_API_URL` if the backend is not at `http://localhost:8000`.
 
 ## How to run the tests
 ```bash
