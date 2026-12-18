@@ -87,6 +87,8 @@ def _extract_approvals(result: dict[str, Any], store: Any) -> list[dict[str, Any
 
 def _public_approval(approval: dict[str, Any]) -> dict[str, Any]:
     public = {key: value for key, value in approval.items() if key != "tool_call_id"}
+    public["order_id"] = mask_pii(public.get("order_id"))
+    public["sku"] = mask_pii(public.get("sku"))
     public["reason"] = mask_pii(public.get("reason"))
     args = public.get("args")
     if isinstance(args, dict):

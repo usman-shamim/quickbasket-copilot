@@ -115,8 +115,8 @@ def test_B1d_approval_details_mask_pii_in_both_public_responses(tmp_path):
                     {
                         "name": "issue_refund",
                         "args": {
-                            "order_id": "QB-1001",
-                            "sku": "F-102",
+                            "order_id": "0300-1234567",
+                            "sku": "0300-7654321",
                             "reason": "damaged 0300-1234567 a@example.com",
                         },
                     }
@@ -132,16 +132,26 @@ def test_B1d_approval_details_mask_pii_in_both_public_responses(tmp_path):
     assert response.status_code == 200
     approval = response.json()["approval"]
     expected_reason = "damaged [PHONE] [EMAIL]"
+    assert approval["order_id"] == "[PHONE]"
+    assert approval["sku"] == "[PHONE]"
     assert approval["reason"] == expected_reason
+    assert approval["args"]["order_id"] == "[PHONE]"
+    assert approval["args"]["sku"] == "[PHONE]"
     assert approval["args"]["reason"] == expected_reason
 
     pending = client.get("/pending_approvals")
     assert pending.status_code == 200
+    assert pending.json()[0]["order_id"] == "[PHONE]"
+    assert pending.json()[0]["sku"] == "[PHONE]"
     assert pending.json()[0]["reason"] == expected_reason
+    assert pending.json()[0]["args"]["order_id"] == "[PHONE]"
+    assert pending.json()[0]["args"]["sku"] == "[PHONE]"
     assert pending.json()[0]["args"]["reason"] == expected_reason
     assert "0300-1234567" not in response.text
+    assert "0300-7654321" not in response.text
     assert "a@example.com" not in response.text
     assert "0300-1234567" not in pending.text
+    assert "0300-7654321" not in pending.text
     assert "a@example.com" not in pending.text
 
     approved = client.post(
