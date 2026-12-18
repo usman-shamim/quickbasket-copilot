@@ -18,7 +18,7 @@ An AI support copilot for QuickBasket, an online grocery and home store in Karac
 ## How to run it
 ```bash
 uv sync
-# Copy .env.example to .env and set GOOGLE_API_KEY and MODEL
+# Copy .env.example to .env and set OPENAI_API_KEY and MODEL
 uv run python -m copilot.config
 uv run python -m copilot.cli chat
 uv run python -m copilot.cli logs

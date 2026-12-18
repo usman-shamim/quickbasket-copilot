@@ -1,0 +1,20 @@
+[project]
+name = "quickbasket-copilot"
+version = "0.1.0"
+description = "QuickBasket Support Copilot"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "langchain>=1.7",
+    "langgraph",
+    "langchain-openai",
+    "python-dotenv",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
