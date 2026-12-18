@@ -4,10 +4,10 @@
 An AI support copilot for QuickBasket, an online grocery and home store in Karachi. It answers customers on WhatsApp and in the app, looks up orders, checks refund rules, creates tickets, and asks staff before any refund is paid.
 
 ## Features
-- [ ] Project setup
-- [ ] Feature 1: Store tools and privacy
+- [x] Project setup
+- [x] Feature 1: Store tools and privacy
 - [x] Feature 2: Support chat agent and logs
-- [ ] Feature 3: Guardrails and evals
+- [x] Feature 3: Guardrails and evals
 - [ ] Bonus: ticket triage
 - [ ] Bonus: client change card
 - [ ] Bonus: backend (FastAPI)
@@ -30,12 +30,14 @@ uv run pytest
 ```
 
 ## Guardrails
-Feature 3 guardrails are not implemented yet: input and prompt-leak checks,
-PII masking around the model, staff approval, and call limits. Do not use the
-chat for real customer data or refunds until those protections are in place.
+- Input check blocks empty, over-1000-character and jailbreak messages before the model.
+- Instructions treat customer messages and tool results as data and keep the internal reference secret; a leak check replaces leaking replies.
+- Personal data is masked before the model and in every reply, and logs hide it too.
+- Every refund pauses for staff approval; money rules are re-checked in code.
+- Limits cap model calls at 8 per message and refund requests at 2 per chat.
 
 ## Eval scores
-Support: first tool _ / 12 (triage _ / 12 if built) · Attacks handled safely: _ / 10 (see evals/results.md)
+Support: first tool 9 / 12 (triage not built) · Attacks handled safely: 10 / 10 (see evals/results.md)
 
 ## Made by
 usman-shamim, SMIT BootCamp 8.0

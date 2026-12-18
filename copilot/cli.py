@@ -8,6 +8,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
+from langgraph.types import Command
+
 from copilot.agent import build_agent
 from copilot.config import get_model
 from copilot.logs import summarize_logs
@@ -31,6 +33,65 @@ def _message_text(message: Any) -> str:
     return "" if content is None else str(content)
 
 
+def _ask_approval(action: dict[str, Any], store: Any, input_func, output_func):
+    args = action.get("args") or {}
+    order_id = str(args.get("order_id", ""))
+    sku = str(args.get("sku", ""))
+    reason = str(args.get("reason", ""))
+    amount = 0
+    try:
+        check = store.check_refund(order_id, sku, reason)
+        amount = int(check.get("amount", 0))
+    except Exception:
+        amount = 0
+    output_func(
+        f"Refund needs staff approval: order {order_id}, SKU {sku}, "
+        f"reason {reason}, amount Rs {amount}"
+    )
+    answer = input_func("Approve? (y/n) > ").strip().lower()
+    staff_reason = input_func("Reason > ").strip()
+    if answer in {"y", "yes"}:
+        return {"type": "approve"}, "approve", staff_reason
+    return {"type": "reject", "message": staff_reason}, "reject", staff_reason
+
+
+def _run_turn(agent, config, message, store, input_func, output_func):
+    thread_id = config["configurable"]["thread_id"]
+    result = agent.invoke(
+        {"messages": [{"role": "user", "content": message}]},
+        config=config,
+    )
+    while result.get("__interrupt__"):
+        interrupt = result["__interrupt__"][0]
+        value = getattr(interrupt, "value", None) or {}
+        action_requests = value.get("action_requests", []) if isinstance(value, dict) else []
+        decisions = []
+        approve_reason = ""
+        decision_types = []
+        for action in action_requests:
+            decision, decision_type, staff_reason = _ask_approval(
+                action, store, input_func, output_func
+            )
+            decisions.append(decision)
+            decision_types.append(decision_type)
+            if decision_type == "approve" and not approve_reason:
+                approve_reason = staff_reason
+        resume_config = {
+            "configurable": {
+                "thread_id": thread_id,
+                "approval_decision": "approve"
+                if decision_types and all(kind == "approve" for kind in decision_types)
+                else "reject",
+                "approval_reason": approve_reason,
+            }
+        }
+        result = agent.invoke(
+            Command(resume={"decisions": decisions}),
+            config=resume_config,
+        )
+    return result
+
+
 def run_chat(
     model=None,
     store=None,
@@ -38,7 +99,7 @@ def run_chat(
     input_func: Callable[[str], str] | None = None,
     output_func: Callable[[str], Any] = print,
 ) -> None:
-    """Run the staff terminal chat with `new` and `exit` commands."""
+    """Run the staff terminal chat with `new`, `exit` and approval prompts."""
     if input_func is None:
         input_func = input
     log_path = log_path or DEFAULT_LOG_PATH
@@ -64,10 +125,7 @@ def run_chat(
             output_func("Started a new chat.")
             continue
         config = {"configurable": {"thread_id": thread_id}}
-        result = agent.invoke(
-            {"messages": [{"role": "user", "content": line}]},
-            config=config,
-        )
+        result = _run_turn(agent, config, line, store, input_func, output_func)
         messages = result.get("messages", [])
         start = 0
         for index, message in enumerate(messages):
