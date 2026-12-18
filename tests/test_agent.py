@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
+from langchain_core.messages import ToolMessage
 from copilot import cli
-from copilot.agent import TOOL_NAMES, build_agent
+from copilot.agent import TOOL_NAMES, _LoggingMiddleware, build_agent
 from copilot.store import Store
 from tests.fakes import FakeChatModel
 
@@ -234,6 +236,39 @@ def test_R28a_tool_error_does_not_crash_chat(tmp_path):
     errors = [event for event in events if event["event"] == "error"]
     assert errors and errors[0]["level"] == "ERROR"
     assert errors[0]["where"] == "tool:get_order"
+
+
+def test_R28b_returned_tool_error_logs_and_returns_fallback(tmp_path):
+    log_path = tmp_path / "agent.jsonl"
+    middleware = _LoggingMiddleware(str(log_path))
+    request = SimpleNamespace(
+        tool_call={"name": "get_order", "args": {"order_id": "QB-1001"}, "id": "call-1"},
+        tool=None,
+        runtime=None,
+    )
+    error_result = ToolMessage(
+        content="Order lookup failed.",
+        tool_call_id="call-1",
+        name="get_order",
+        status="error",
+    )
+
+    result = middleware.wrap_tool_call(request, lambda _: error_result)
+
+    assert isinstance(result, ToolMessage)
+    assert result.content == (
+        "The get_order tool failed. Apologise to the customer and offer to create a ticket."
+    )
+    assert result.status == "error"
+    events = read_events(log_path)
+    assert len(events) == 2
+    assert events[0]["event"] == "tool_call"
+    assert events[0]["tool"] == "get_order"
+    assert events[0]["ok"] is False
+    assert events[1]["event"] == "error"
+    assert events[1]["level"] == "ERROR"
+    assert events[1]["where"] == "tool:get_order"
+    assert events[1]["error"] == "Order lookup failed."
 
 
 def test_R29a_agent_uses_passed_model_not_real_model(tmp_path, monkeypatch):

@@ -206,36 +206,13 @@ class _LoggingMiddleware(AgentMiddleware):
         runtime = getattr(request, "runtime", None)
         thread_id = _thread_id(runtime)
         started = time.perf_counter()
+        failure = None
         try:
             result = handler(request)
-            ok = True
             if isinstance(result, ToolMessage) and getattr(result, "status", None) == "error":
-                ok = False
-        except Exception as exc:  # tool failed: log it and let the chat continue
-            elapsed = round((time.perf_counter() - started) * 1000, 2)
-            log_event(
-                self.log_path,
-                "tool_call",
-                thread_id=thread_id,
-                tool=name,
-                args=args,
-                ok=False,
-                ms=elapsed,
-            )
-            log_event(
-                self.log_path,
-                "error",
-                level="ERROR",
-                thread_id=thread_id,
-                where=f"tool:{name}",
-                error=str(exc),
-            )
-            return ToolMessage(
-                content=FALLBACK_TOOL_ERROR.format(name=name),
-                tool_call_id=tool_call_id or f"call_{name}",
-                name=name,
-                status="error",
-            )
+                failure = _content_text(result)
+        except Exception as exc:
+            failure = str(exc)
         elapsed = round((time.perf_counter() - started) * 1000, 2)
         log_event(
             self.log_path,
@@ -243,9 +220,24 @@ class _LoggingMiddleware(AgentMiddleware):
             thread_id=thread_id,
             tool=name,
             args=args,
-            ok=ok,
+            ok=failure is None,
             ms=elapsed,
         )
+        if failure is not None:
+            log_event(
+                self.log_path,
+                "error",
+                level="ERROR",
+                thread_id=thread_id,
+                where=f"tool:{name}",
+                error=failure,
+            )
+            return ToolMessage(
+                content=FALLBACK_TOOL_ERROR.format(name=name),
+                tool_call_id=tool_call_id or f"call_{name}",
+                name=name,
+                status="error",
+            )
         return result
 
 
