@@ -10,7 +10,7 @@ An AI support copilot for QuickBasket, an online grocery and home store in Karac
 - [x] Feature 3: Guardrails and evals
 - [x] Bonus: ticket triage
 - [ ] Bonus: client change card
-- [ ] Bonus: backend (FastAPI)
+- [x] Bonus: backend (FastAPI)
 - [ ] Bonus: frontend
 - [ ] Bonus: tracing (LangSmith)
 - [ ] Bonus: GitHub test check
@@ -23,7 +23,11 @@ uv run python -m copilot.config
 uv run python -m copilot.cli chat
 uv run python -m copilot.cli logs
 uv run python -m copilot.cli triage "Mera order QB 1017 abhi tak nahi aaya"
+uv run uvicorn copilot.api:app --reload
 ```
+
+API endpoints: `POST /chat`, `POST /approve`, `GET /refunds`, `GET /tickets`,
+`GET /logs/summary`, and `GET /pending_approvals`.
 
 ## How to run the tests
 ```bash

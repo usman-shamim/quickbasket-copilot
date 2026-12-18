@@ -1,7 +1,7 @@
 # Spec: Backend API (FastAPI)
 
 - Feature: 05 Backend API (bonus)
-- Status: Checked
+- Status: Done
 
 > A spec says WHAT and WHY. No code, file names or libraries.
 
