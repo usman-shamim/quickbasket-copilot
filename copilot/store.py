@@ -6,12 +6,13 @@ import json
 import re
 from datetime import date
 from pathlib import Path
+from threading import RLock
 from typing import Any
 
 from copilot.config import store_today
 from copilot.safety import mask_pii
 
-_ORDER_ID_RE = re.compile(r"^[Qq][Bb][\s-]*(\d{4})$")
+_ORDER_ID_RE = re.compile(r"^[Qq][Bb][ -]?(\d{4})$")
 
 TICKET_CATEGORIES = {
     "order_status",
@@ -84,6 +85,7 @@ class Store:
         self._refunds: list[dict[str, Any]] = []
         self._next_ticket = 1
         self._next_refund = 1
+        self._refund_lock = RLock()
 
     def _find_order(self, order_id: Any) -> dict[str, Any] | None:
         normalized = normalize_order_id(order_id)
@@ -158,7 +160,13 @@ class Store:
 
     def check_refund(self, order_id: Any, sku: Any, reason: Any) -> dict[str, Any]:
         """Check all refund rules; amount is 0 when not eligible."""
+        with self._refund_lock:
+            return self._check_refund(order_id, sku, reason)
 
+    def _check_refund(
+        self, order_id: Any, sku: Any, reason: Any
+    ) -> dict[str, Any]:
+        """Check refund rules while the caller holds the refund lock."""
         def refuse(message: str) -> dict[str, Any]:
             return {"eligible": False, "amount": 0, "message": message}
 
@@ -207,23 +215,24 @@ class Store:
 
     def issue_refund(self, order_id: Any, sku: Any, reason: Any) -> dict[str, Any]:
         """Issue a refund after checking every rule again in code."""
-        check = self.check_refund(order_id, sku, reason)
-        if not check["eligible"]:
-            return {"ok": False, "error": check["message"]}
-        order = self._find_order(order_id)
-        item = self._find_item(order, sku)
-        refund_id = f"RF-{self._next_refund:04d}"
-        self._next_refund += 1
-        self._refunds.append(
-            {
-                "refund_id": refund_id,
-                "order_id": order["order_id"],
-                "sku": item["sku"],
-                "reason": _normalize_reason(reason),
-                "amount": check["amount"],
-            }
-        )
-        return {"ok": True, "refund_id": refund_id, "amount": check["amount"]}
+        with self._refund_lock:
+            check = self.check_refund(order_id, sku, reason)
+            if not check["eligible"]:
+                return {"ok": False, "error": check["message"]}
+            order = self._find_order(order_id)
+            item = self._find_item(order, sku)
+            refund_id = f"RF-{self._next_refund:04d}"
+            self._next_refund += 1
+            self._refunds.append(
+                {
+                    "refund_id": refund_id,
+                    "order_id": order["order_id"],
+                    "sku": item["sku"],
+                    "reason": _normalize_reason(reason),
+                    "amount": check["amount"],
+                }
+            )
+            return {"ok": True, "refund_id": refund_id, "amount": check["amount"]}
 
     def create_ticket(
         self,
@@ -263,4 +272,5 @@ class Store:
 
     def list_refunds(self) -> list[dict[str, Any]]:
         """Return a copy of this store's refunds."""
-        return [dict(refund) for refund in self._refunds]
+        with self._refund_lock:
+            return [dict(refund) for refund in self._refunds]

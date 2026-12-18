@@ -46,6 +46,16 @@ def test_S7b_fake_model_calls_one_tool_inside_agent():
     assert len(model.recorded_messages) == 2
 
 
+def test_S7_fake_model_records_structured_input():
+    prompt = "Classify this customer request."
+    model = FakeChatModel(structured_responses=[{"category": "refund"}])
+
+    result = model.with_structured_output(dict).invoke(prompt)
+
+    assert result == {"category": "refund"}
+    assert model.recorded_messages == [prompt]
+
+
 def test_S7c_settings_are_read_from_environment(monkeypatch):
     monkeypatch.setenv("STORE_TODAY", "2026-12-21")
     monkeypatch.setenv("MODEL", "openai:gpt-4.1-mini")

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import RunnableLambda
 from pydantic import Field
@@ -16,7 +16,7 @@ class FakeChatModel(BaseChatModel):
 
     responses: list[Any] = Field(default_factory=list)
     structured_responses: list[Any] = Field(default_factory=list)
-    recorded_messages: list[list[BaseMessage]] = Field(default_factory=list)
+    recorded_messages: list[Any] = Field(default_factory=list)
     recorded_tools: list[list[Any]] = Field(default_factory=list)
     response_index: int = 0
     structured_index: int = 0
@@ -69,7 +69,7 @@ class FakeChatModel(BaseChatModel):
 
     def with_structured_output(self, schema, *, include_raw=False, **kwargs):
         def _invoke(prompt):
-            self.recorded_messages.append([])
+            self.recorded_messages.append(prompt)
             if self.structured_index >= len(self.structured_responses):
                 raise RuntimeError(
                     "FakeChatModel: no scripted structured responses left"
@@ -87,6 +87,3 @@ class FakeChatModel(BaseChatModel):
             return item
 
         return RunnableLambda(_invoke)
-
-
-ScriptedFakeChatModel = FakeChatModel

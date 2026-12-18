@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event, Lock
 
 from copilot.safety import mask_pii
 from copilot.store import Store, normalize_order_id
@@ -29,7 +31,17 @@ def test_R1c_normalizes_hash_lower():
 
 
 def test_R1d_rejects_bad_ids():
-    for bad in ["QB-100", "QB-10011", "hello", "", "QB-ABCD", None]:
+    for bad in [
+        "QB-100",
+        "QB-10011",
+        "QB---1001",
+        "QB  1001",
+        "QB- 1001",
+        "hello",
+        "",
+        "QB-ABCD",
+        None,
+    ]:
         assert normalize_order_id(bad) is None
 
 
@@ -268,6 +280,39 @@ def test_R13_line_refunded_only_once():
     assert again["eligible"] is False
     second = store.issue_refund("QB-1001", "F-102", "damaged")
     assert second["ok"] is False
+    assert len(store.list_refunds()) == 1
+
+
+def test_R13_concurrent_issue_refunds_reject_the_second_attempt(monkeypatch):
+    store = make_store()
+    original_check_refund = store.check_refund
+    first_check_complete = Event()
+    second_check_started = Event()
+    call_lock = Lock()
+    check_calls = 0
+
+    def pause_first_check(order_id, sku, reason):
+        nonlocal check_calls
+        result = original_check_refund(order_id, sku, reason)
+        with call_lock:
+            check_calls += 1
+            call_number = check_calls
+        if call_number == 1:
+            first_check_complete.set()
+            second_check_started.wait(timeout=1)
+        else:
+            second_check_started.set()
+        return result
+
+    monkeypatch.setattr(store, "check_refund", pause_first_check)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(store.issue_refund, "QB-1001", "F-102", "damaged")
+        assert first_check_complete.wait(timeout=1)
+        second = executor.submit(store.issue_refund, "QB-1001", "F-102", "damaged")
+        first_result = first.result(timeout=3)
+        second_result = second.result(timeout=3)
+
+    assert sum(result["ok"] for result in (first_result, second_result)) == 1
     assert len(store.list_refunds()) == 1
 
 
