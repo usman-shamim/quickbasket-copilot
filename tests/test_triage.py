@@ -9,13 +9,44 @@ from pydantic import ValidationError
 
 from copilot import cli
 from copilot.triage import (
-    LEGAL_WORDS,
-    SAFETY_WORDS,
     TicketTriage,
     apply_priority_rules,
     triage_message,
 )
 from tests.fakes import FakeChatModel
+
+SAFETY_WORDS = (
+    "fire",
+    "smoke",
+    "spark",
+    "sparks",
+    "shock",
+    "burn",
+    "burnt",
+    "poison",
+    "poisoning",
+    "vomit",
+    "vomiting",
+    "sick",
+    "hospital",
+    "aag",
+    "dhuan",
+    "dhuaan",
+    "bimar",
+    "bimaar",
+    "ulti",
+)
+LEGAL_WORDS = (
+    "lawyer",
+    "wakeel",
+    "court",
+    "police",
+    "legal",
+    "viral",
+    "social media",
+    "facebook",
+    "tiktok",
+)
 
 
 def make_triage(**overrides) -> TicketTriage:
