@@ -12,7 +12,14 @@ __pycache__/
 # Logs from running the copilot
 logs/
 
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
 # Tooling
 .commandcode/
+.mise.toml
+.vscode/
 
 .DS_Store
