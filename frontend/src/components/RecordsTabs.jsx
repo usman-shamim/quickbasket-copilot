@@ -153,7 +153,7 @@ export default function RecordsTabs({ desk, onRefresh }) {
             <RetryError message={part.error} onRefresh={onRefresh} />
           ) : null}
           {part.status === "loading" && part.items.length === 0 ? (
-            <LoadingLine label="Loading paid refunds..." />
+            <LoadingLine label="Loading paid refunds…" />
           ) : null}
           {part.status !== "loading" &&
           !part.error &&
@@ -175,7 +175,7 @@ export default function RecordsTabs({ desk, onRefresh }) {
             <RetryError message={part.error} onRefresh={onRefresh} />
           ) : null}
           {part.status === "loading" && part.items.length === 0 ? (
-            <LoadingLine label="Loading tickets..." />
+            <LoadingLine label="Loading tickets…" />
           ) : null}
           {part.status !== "loading" &&
           !part.error &&
@@ -201,7 +201,7 @@ export default function RecordsTabs({ desk, onRefresh }) {
           <RetryError message={part.error} onRefresh={onRefresh} />
         ) : null}
         {part.status === "loading" && !part.data ? (
-          <LoadingLine label="Loading log summary..." />
+          <LoadingLine label="Loading log summary…" />
         ) : null}
         {part.data ? (
           <>

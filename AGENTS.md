@@ -9,6 +9,7 @@ QuickBasket Support Copilot is an AI support assistant for QuickBasket, an onlin
 - `copilot/` holds the app code: config, safety, store, logs, agent, triage, api and cli.
 - `tests/` holds tests and `tests/fakes.py`; `evals/` holds cases, attacks, the runner and `results.md`.
 - `data/` holds given orders, products and policies (do not change). `specs/` holds one folder per feature. `logs/` is created at runtime and never committed. `frontend/` holds the React + Vite UI.
+- For a source-cited system and change-impact map, start at [map/AGENTS.md](map/AGENTS.md).
 
 ## 3. Commands
 - Install: `uv sync`

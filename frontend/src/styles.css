@@ -1,28 +1,29 @@
 :root {
-  --paper: oklch(0.966 0.014 95);
-  --paper-deep: oklch(0.935 0.02 95);
-  --surface: oklch(0.994 0.006 95);
-  --ink: oklch(0.22 0.02 150);
-  --ink-soft: oklch(0.34 0.018 148);
-  --muted: oklch(0.42 0.016 145);
-  --line: oklch(0.85 0.018 100);
-  --line-strong: oklch(0.73 0.024 110);
-  --leaf: oklch(0.38 0.1 148);
-  --leaf-strong: oklch(0.31 0.085 148);
-  --leaf-wash: oklch(0.93 0.035 145);
-  --amber-wash: oklch(0.94 0.045 84);
-  --amber-line: oklch(0.77 0.075 78);
-  --amber-ink: oklch(0.39 0.09 62);
-  --danger: oklch(0.45 0.15 28);
-  --danger-ink: oklch(0.38 0.13 28);
-  --danger-wash: oklch(0.94 0.035 30);
-  --on-accent: oklch(0.99 0.004 95);
-  --focus: oklch(0.4 0.13 45);
-  --font-display: "Newsreader Variable", "Newsreader", Georgia, "Times New Roman", serif;
+  --paper: var(--color-surface-soft);
+  --paper-deep: var(--color-surface-strong);
+  --surface: var(--color-surface-card);
+  --ink: var(--color-ink);
+  --ink-soft: var(--color-body);
+  --muted: var(--color-muted);
+  --line: var(--color-hairline-soft);
+  --line-strong: var(--color-hairline);
+  --leaf: var(--color-primary);
+  --leaf-strong: var(--color-primary-active);
+  --leaf-wash: var(--color-surface-strong);
+  --amber-wash: var(--color-surface-soft);
+  --amber-line: var(--color-accent-yellow);
+  --amber-ink: var(--color-ink);
+  --danger: var(--color-semantic-down);
+  --danger-ink: var(--color-semantic-down);
+  --danger-wash: var(--color-surface-soft);
+  --on-accent: var(--color-on-primary);
+  --focus: var(--color-primary);
+  --font-display: "IBM Plex Sans Variable", "IBM Plex Sans", system-ui, sans-serif;
   --font-ui: "IBM Plex Sans Variable", "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  --radius-control: 6px;
-  --radius-surface: 12px;
+  --radius-control: var(--radius-pill);
+  --radius-input: var(--radius-md);
+  --radius-surface: var(--radius-xl);
   --radius-slip: 4px;
   --space-1: 4px;
   --space-2: 8px;
@@ -34,7 +35,7 @@
   --text-xs: 12px;
   --text-sm: 13px;
   --text-md: 14px;
-  --text-body: 15px;
+  --text-body: 16px;
   --text-input: 16px;
   --text-lg: 18px;
   --text-xl: 19px;
@@ -54,7 +55,7 @@
   --tracking-snug: -0.01em;
   --tracking-wide: 0.03em;
   --radius-mark: 4px;
-  --radius-message: 10px;
+  --radius-message: var(--radius-lg);
   --radius-circle: 50%;
   --target-min: 44px;
   --duration-quick: 150ms;
@@ -172,7 +173,7 @@ button {
   background: var(--leaf);
   color: var(--on-accent);
   border: 1px solid var(--leaf-strong);
-  border-radius: var(--radius-mark);
+  border-radius: var(--radius-full);
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
   font-weight: var(--weight-medium);
@@ -225,7 +226,7 @@ button {
 
 .panel {
   background: var(--surface);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: var(--radius-surface);
   overflow: hidden;
 }
@@ -303,14 +304,14 @@ button {
 }
 
 .btn--secondary {
-  background: var(--surface);
+  background: var(--paper-deep);
   color: var(--ink);
-  border-color: var(--line-strong);
+  border-color: transparent;
 }
 
 .btn--secondary:hover:not(:disabled) {
-  background: var(--paper-deep);
-  border-color: var(--ink-soft);
+  background: var(--surface);
+  border-color: var(--line-strong);
 }
 
 .btn--reject {
@@ -324,8 +325,8 @@ button {
 }
 
 .btn:disabled {
-  background: var(--paper-deep);
-  color: var(--muted);
+  background: var(--color-primary-disabled);
+  color: var(--ink);
   border-color: var(--line);
   cursor: not-allowed;
 }
@@ -520,7 +521,7 @@ button {
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-input);
   font-family: var(--font-ui);
   font-size: var(--text-input);
   line-height: var(--leading-snug);
@@ -569,7 +570,7 @@ button {
   background: var(--danger-wash);
   color: var(--danger-ink);
   border: 1px solid var(--danger);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-md);
   font-size: var(--text-md);
   line-height: var(--leading-snug);
 }
@@ -584,16 +585,16 @@ button {
   padding: var(--space-3) var(--space-4);
   background: var(--amber-wash);
   color: var(--ink);
-  border: 1px solid var(--amber-line);
-  border-top: 1px dashed var(--amber-ink);
-  border-bottom: 1px dashed var(--amber-ink);
-  border-radius: var(--radius-slip);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--amber-line);
+  border-radius: var(--radius-md);
 }
 
 .approval-slip--queue {
   border: 0;
+  border-left: 4px solid var(--amber-line);
   border-bottom: 1px dashed var(--amber-line);
-  border-radius: 0;
+  border-radius: var(--radius-md);
 }
 
 .approval-head {
@@ -682,7 +683,7 @@ button {
   margin: 0;
   padding: var(--space-2) var(--space-4);
   background: var(--leaf-wash);
-  color: var(--leaf-strong);
+  color: var(--ink);
   border-bottom: 1px solid var(--line);
   font-size: var(--text-sm);
   line-height: var(--leading-snug);
@@ -796,7 +797,7 @@ button {
 }
 
 .tab[aria-selected="true"] {
-  color: var(--leaf-strong);
+  color: var(--leaf);
   border-bottom-color: var(--leaf);
   font-weight: var(--weight-semibold);
 }

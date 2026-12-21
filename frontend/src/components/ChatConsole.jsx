@@ -114,7 +114,7 @@ export default function ChatConsole({
         {sending ? (
           <p className="message-progress" role="status">
             <span className="spinner spinner--dark" aria-hidden="true"></span>
-            Copilot is checking the store data...
+            Copilot is checking the store data…
           </p>
         ) : null}
 
@@ -154,17 +154,19 @@ export default function ChatConsole({
         </label>
         <textarea
           id="customer-message"
+          name="customer-message"
           className="field-input composer-input"
           rows={3}
           value={draft}
           onChange={(event) => onDraftChange(event.target.value)}
           onKeyDown={handleKeyDown}
+          autoComplete="off"
           placeholder={
             approval
-              ? "Waiting for staff approval before more messages"
+              ? "Waiting for staff approval before more messages…"
               : sending
-                ? "Sending to copilot..."
-                : "Paste or type what the customer said. Enter sends, Shift+Enter adds a line."
+                ? "Sending to copilot…"
+                : "Paste or type what the customer said. Enter sends, Shift+Enter adds a line…"
           }
           disabled={composerDisabled}
           aria-describedby="composer-note"
@@ -179,7 +181,7 @@ export default function ChatConsole({
             {sending ? (
               <span className="spinner" aria-hidden="true"></span>
             ) : null}
-            {sending ? "Sending..." : "Send to copilot"}
+            {sending ? "Sending…" : "Send to copilot"}
           </button>
         </div>
       </form>

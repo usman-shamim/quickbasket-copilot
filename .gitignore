@@ -19,5 +19,7 @@ frontend/.vite/
 
 # Tooling
 .commandcode/
+.mise.toml
+.vscode/
 
 .DS_Store

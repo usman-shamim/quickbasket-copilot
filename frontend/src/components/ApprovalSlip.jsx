@@ -58,11 +58,13 @@ export default function ApprovalSlip({
         </label>
         <textarea
           id={inputId}
+          name="staff-reason"
           className="field-input"
           rows={2}
           value={reason}
           onChange={(event) => onReasonChange(event.target.value)}
-          placeholder="For example: customer sent a photo of the damaged pack"
+          autoComplete="off"
+          placeholder="For example: a photo confirmed package damage…"
           aria-invalid={reasonError ? "true" : undefined}
           aria-describedby={describedBy}
           disabled={busy}
@@ -89,7 +91,7 @@ export default function ApprovalSlip({
             <span className="spinner" aria-hidden="true"></span>
           ) : null}
           {busy && busyChoice === "approve"
-            ? "Approving refund..."
+            ? "Approving refund…"
             : "Approve refund"}
         </button>
         <button
@@ -102,7 +104,7 @@ export default function ApprovalSlip({
             <span className="spinner" aria-hidden="true"></span>
           ) : null}
           {busy && busyChoice === "reject"
-            ? "Rejecting refund..."
+            ? "Rejecting refund…"
             : "Reject refund"}
         </button>
       </div>

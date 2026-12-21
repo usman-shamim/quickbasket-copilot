@@ -37,7 +37,7 @@ export default function StaffDesk({
           {anyLoading ? (
             <span className="spinner spinner--dark" aria-hidden="true"></span>
           ) : null}
-          {anyLoading ? "Refreshing..." : "Refresh desk"}
+          {anyLoading ? "Refreshing…" : "Refresh desk"}
         </button>
       </header>
 
@@ -68,7 +68,7 @@ export default function StaffDesk({
         {desk.approvals.status === "loading" && approvals.length === 0 ? (
           <p className="loading-line" role="status">
             <span className="spinner spinner--dark" aria-hidden="true"></span>
-            Loading waiting approvals...
+            Loading waiting approvals…
           </p>
         ) : null}
 

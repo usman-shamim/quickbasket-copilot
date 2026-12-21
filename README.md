@@ -23,20 +23,32 @@ uv run python -m copilot.config
 uv run python -m copilot.cli chat
 uv run python -m copilot.cli logs
 uv run python -m copilot.cli triage "Mera order QB 1017 abhi tak nahi aaya"
-uv run uvicorn copilot.api:app --reload
 ```
 
 API endpoints: `POST /chat`, `POST /approve`, `GET /refunds`, `GET /tickets`,
 `GET /logs/summary`, and `GET /pending_approvals`.
 
-Staff web desk (React + Vite):
+## Run the web app
+
+Start the backend and frontend in separate terminals and leave both running.
+
+Terminal 1, from the project root:
+
+```bash
+uv run uvicorn copilot.api:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Terminal 2:
+
 ```bash
 cd frontend
-npm install
-npm run dev
+npm install # first run only
+npm run dev -- --host 127.0.0.1
 # production build: npm run build
 ```
-Set `VITE_API_URL` if the backend is not at `http://localhost:8000`.
+
+The staff desk opens at `http://127.0.0.1:5173`. Set `VITE_API_URL` if the backend
+is not at `http://localhost:8000`.
 
 ## How to run the tests
 ```bash

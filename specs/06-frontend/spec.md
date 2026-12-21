@@ -30,7 +30,9 @@ QuickBasket staff need a browser workspace to talk to customers through the copi
 - **F2-b:** A response with `needs_approval: true` shows a refund approval slip with order `QB-1001`, SKU `F-102`, reason `damaged` and amount `PKR 520`; the composer is disabled with "Waiting for staff approval" until resolved or a new chat starts.
 - **F3-a:** With an empty reason, Approve refund shows a validation error and sends no request. With a reason, approving sends `approve` and the reason, shows the continuation reply, and clears the waiting request.
 - **F3-b:** Rejecting with a reason sends `reject` and the reason, pays nothing, and removes the waiting request.
-- **F4-a:** The Refunds, Tickets and Log summary views show the API data, loading text while fetching, a teaching empty state when empty, and a retry action when the API is unreachable.
+- **F4-a:** The Refunds, Tickets and Log summary views sh
+ow the API data, loading text while fetching, a teaching empty state when empty, and a retry action when the API i
+s unreachable.
 - **F5-a:** If sending or deciding fails, the error appears near the action, the typed message or reason is kept, and the action can be retried.
 - **F6-a:** Every control is reachable by Tab, focus is visible, the send composer has a visible label, new replies are announced with a live region, and reduced motion turns off entrance transforms.
 - **F7-a:** At 320px and 375px the chat and desk stack without horizontal scrolling; at 1440px they sit side by side with a fixed-width desk column.
