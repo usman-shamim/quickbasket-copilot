@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 from pinecone import ServiceError
 
+from copilot import cli
 from copilot.knowledge import HelpSearch, build_index
 
 
@@ -48,3 +49,15 @@ def test_K8_service_error_returns_generic_message() -> None:
     assert HelpSearch(index).search("Where can I get help?") == {
         "found": False, "results": [], "error": "Help center search is unavailable.",
     }
+
+
+def test_K5_rebuild_command_reports_totals(monkeypatch, capsys) -> None:
+    index = Mock()
+    index.documents.list.return_value = []
+    from contextlib import nullcontext
+
+    monkeypatch.setattr(cli, "get_pinecone_index", lambda: nullcontext(index))
+
+    assert cli.main(["rebuild-index"]) == 0
+    assert "20 pages, 53 chunks" in capsys.readouterr().out
+    assert len(index.documents.upsert.call_args.kwargs["documents"]) == 53
