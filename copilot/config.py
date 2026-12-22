@@ -41,6 +41,25 @@ def get_pinecone_index() -> Index:
     return get_vector_client().index(name=pinecone_index_name())
 
 
+def embedding_model() -> str:
+    """Return the hosted Pinecone embedding model required by the qb index."""
+    model = (_env().get("EMBEDDING_MODEL") or "llama-text-embed-v2").strip()
+    if model != "llama-text-embed-v2":
+        raise ValueError("EMBEDDING_MODEL must be llama-text-embed-v2.")
+    return model
+
+
+def embedding_dim() -> int:
+    """Return the required dimension for the hosted Pinecone embedding model."""
+    try:
+        dimension = int((_env().get("EMBEDDING_DIM") or "1024").strip())
+    except ValueError as exc:
+        raise ValueError("EMBEDDING_DIM must be 1024.") from exc
+    if dimension != 1024:
+        raise ValueError("EMBEDDING_DIM must be 1024.")
+    return dimension
+
+
 def help_min_score() -> float:
     """Return the minimum score required to use the help search results."""
     score = float((_env().get("MIN_SCORE") or "0.34").strip())
@@ -51,14 +70,19 @@ def help_min_score() -> float:
 
 def _check_pinecone() -> int:
     try:
+        model = embedding_model()
+        dimension = embedding_dim()
         stats = get_pinecone_index().describe_index_stats()
-    except PineconeError as exc:
+    except (PineconeError, ValueError) as exc:
         print(f"Pinecone check failed ({type(exc).__name__}). Check the key and index name.", file=sys.stderr)
         return 1
     except RuntimeError as exc:
         print(str(exc), file=sys.stderr)
         return 1
-    print(f"Pinecone OK: {pinecone_index_name()} · {stats.dimension} dimensions · {stats.total_vector_count} vectors")
+    if stats.dimension != dimension:
+        print(f"Pinecone check failed: index dimension is {stats.dimension}, expected {dimension}.", file=sys.stderr)
+        return 1
+    print(f"Pinecone OK: {pinecone_index_name()} · {model} · {dimension} dimensions · {stats.total_vector_count} vectors")
     return 0
 
 

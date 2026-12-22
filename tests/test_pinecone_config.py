@@ -25,6 +25,19 @@ def test_K4_pinecone_check_reads_configured_index_offline(
     assert "fake-key" not in output
 
 
+def test_K4_embedding_settings_are_validated(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "_env", lambda: {
+        "EMBEDDING_MODEL": "llama-text-embed-v2", "EMBEDDING_DIM": "1024",
+    })
+
+    assert config.embedding_model() == "llama-text-embed-v2"
+    assert config.embedding_dim() == 1024
+
+    monkeypatch.setattr(config, "_env", lambda: {"EMBEDDING_DIM": "768"})
+    with pytest.raises(ValueError, match="EMBEDDING_DIM"):
+        config.embedding_dim()
+
+
 def test_K4_pinecone_requires_key_without_reading_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(config, "_env", lambda: {})
     with pytest.raises(RuntimeError, match="PINECONE_API_KEY is missing"):

@@ -100,6 +100,44 @@ def test_A5_irrelevant_help_hit_fails_closed(tmp_path: Path) -> None:
     assert result["sources"] == []
 
 
+def test_A5_contradictory_model_reply_is_replaced_by_help_excerpt(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=[
+        {"tool_calls": [{"name": "search_help", "args": {"query": "Can I pay with JazzCash?"}}]},
+        "Yes, JazzCash is accepted.",
+    ])
+    search = Mock()
+    search.search.return_value = {"found": True, "results": [
+        {"text": "We do not accept JazzCash payments.", "source": "Payment methods", "file": "payment.md", "score": 0.9},
+    ], "error": None}
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "Can I pay with JazzCash?")
+
+    assert "We do not accept JazzCash payments." in result["reply"]
+    assert "Yes, JazzCash is accepted." not in result["reply"]
+
+
+def test_A5_policy_fallback_still_applies_when_ticket_created(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=[
+        {"tool_calls": [
+            {"name": "search_help", "args": {"query": "delivery areas"}},
+            {"name": "create_ticket", "args": {"summary": "Need delivery areas", "reason": "asked_for_human", "order_id": None}},
+        ]},
+        "We deliver everywhere.",
+    ])
+    search = Mock()
+    search.search.return_value = {"found": True, "results": [
+        {"text": "Refunds for damaged items are reviewed within seven days.", "source": "Refund policy", "file": "refund.md", "score": 0.9},
+    ], "error": None}
+    desk = TicketDesk()
+    agent = build_customer_agent(model, Store(), desk, search, {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "What are your delivery areas")
+
+    assert result["reply"] == "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
+    assert result["ticket"] is not None
+
+
 def test_A5_policy_question_with_empty_search_fails_closed(tmp_path: Path) -> None:
     model = FakeChatModel(responses=[
         {"tool_calls": [{"name": "search_help", "args": {"query": "Do you deliver to Lahore?"}}]},

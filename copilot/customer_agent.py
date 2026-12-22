@@ -47,10 +47,12 @@ def _help_terms(text: str) -> set[str]:
     }
 
 
-def _grounded_help_reply(message: str, reply: str, evidence: list[str]) -> bool:
+def _relevant_help_excerpt(message: str, evidence: list[str]) -> str | None:
     query_terms = _help_terms(message)
-    evidence_terms = set().union(*(_help_terms(text) for text in evidence))
-    return bool(query_terms & evidence_terms and _help_terms(reply) & evidence_terms)
+    for text in evidence:
+        if query_terms & _help_terms(text):
+            return text[:500]
+    return None
 
 
 _CUSTOMER_SYSTEM = """You are QuickBasket customer support. Only discuss QuickBasket.
@@ -147,13 +149,19 @@ def _customer_tools(
         return json.dumps(value, ensure_ascii=False)
 
     @tool
-    def search_help(query: str) -> str:
+    def search_help(query: str, runtime: ToolRuntime[CustomerContext]) -> str:
         """Search QuickBasket help documents for policies and guidance."""
         result = search.search(_safe_text(query))
         hits = [
             {**hit, "text": _safe_text(hit["text"])}
             for hit in result["results"] if check_input(hit["text"]) != "jailbreak"
         ]
+        if result.get("error"):
+            ticket = open_customer_ticket(
+                model, desk, customers, runtime.context.customer_id,
+                "tool_error", "Help center search failed.",
+            )
+            return encode({**result, "found": False, "results": [], **ticket, "reason": "tool_error"})
         return encode({**result, "found": result["found"] and bool(hits), "results": hits})
 
     @tool
@@ -316,6 +324,7 @@ def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[
     start = next(index for index, item in enumerate(messages) if item.id == turn.id)
     sources: list[str] = []
     evidence: list[str] = []
+    evidence_sources: list[str] = []
     ticket = None
     fallback = None
     tool_failed = False
@@ -339,7 +348,8 @@ def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[
                 fallback = _NO_HELP
             else:
                 evidence.extend(_safe_text(hit["text"]) for hit in data["results"])
-                sources.extend(_safe_text(hit["source"]) for hit in data["results"])
+                evidence_sources.extend(_safe_text(hit["source"]) for hit in data["results"])
+                sources.extend(evidence_sources)
         if data.get("reason") == "tool_error":
 
             fallback = _TOOL_ERROR
@@ -349,10 +359,13 @@ def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[
     reply = _safe_text(_content_text(messages[-1]))
     if reply != BLOCKED_REPLY and tool_failed:
         reply = _TOOL_ERROR
-    elif reply != BLOCKED_REPLY and _needs_help_search(message) and not ticket:
-        if not sources or not _grounded_help_reply(message, reply, evidence):
+    elif reply != BLOCKED_REPLY and _needs_help_search(message):
+        excerpt = _relevant_help_excerpt(message, evidence)
+        if excerpt is None or not evidence_sources:
             reply = fallback or _NO_HELP
             sources = []
+        else:
+            reply = f"From: {evidence_sources[0]}: {excerpt}"
     if reply.startswith("Model call limit") or reply == "Tool call limit exceeded.":
         reply = "Sorry, this chat has reached its request limit."
     return {"reply": reply, "sources": list(dict.fromkeys(sources)), "ticket": ticket}
