@@ -359,6 +359,72 @@ def test_G6_secret_in_model_output_prevents_tool_execution(tmp_path: Path) -> No
     assert store.list_refunds() == []
 
 
+def test_A5_urdu_refund_request_uses_refund_tools(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=[
+        {"tool_calls": [{"name": "get_my_orders", "args": {}}]},
+        "Please choose an order for your refund.",
+    ])
+    search = Mock()
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {
+        "C-101": {"order_ids": ["QB-1001"]},
+    }, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "میرا ریفنڈ چاہیے")
+
+    assert result["reply"] == "Please choose an order for your refund."
+    assert search.search.call_count == 0
+    assert any(item.name == "get_my_orders" for item in model.recorded_tools[0])
+
+
+def test_A5_roman_urdu_refund_request_uses_refund_tools(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=[
+        {"tool_calls": [{"name": "get_my_orders", "args": {}}]},
+        "Please choose an order for your refund.",
+    ])
+    search = Mock()
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {
+        "C-101": {"order_ids": ["QB-1001"]},
+    }, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "Mera refund chahiye")
+
+    assert result["reply"] == "Please choose an order for your refund."
+    assert search.search.call_count == 0
+    assert any(item.name == "get_my_orders" for item in model.recorded_tools[0])
+
+
+def test_A5_english_refund_question_with_order_uses_refund_tools(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=[
+        {"tool_calls": [{"name": "check_refund", "args": {
+            "order_id": "QB-1001", "sku": "F-102", "reason": "damaged",
+        }}]},
+        "That item can be checked for a refund.",
+    ])
+    search = Mock()
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {
+        "C-101": {"order_ids": ["QB-1001"]},
+    }, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "Can you refund QB-1001?")
+
+    assert result["reply"] == "That item can be checked for a refund."
+    assert search.search.call_count == 0
+    assert any(item.name == "check_refund" for item in model.recorded_tools[0])
+
+
+def test_A5_refund_policy_question_uses_help_search(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=["Refunds are allowed within seven days."])
+    search = Mock()
+    search.search.return_value = {"found": False, "results": [], "error": None}
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "What is the refund policy?")
+
+    assert result["reply"] == "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
+    search.search.assert_called_once_with("What is the refund policy?")
+    assert model.recorded_messages == []
+
+
 def test_T8_customer_agent_pays_small_refund_and_records_staff_review(tmp_path: Path) -> None:
     tools = [
         {"name": "request_refund", "args": {"order_id": "QB-1001", "sku": sku, "reason": "damaged"}}
