@@ -69,6 +69,20 @@ def test_A5_support_hours_help_hit_is_grounded_with_source(tmp_path: Path) -> No
     assert result["sources"] == ["Support hours and talking to a person"]
 
 
+def test_A5_support_hours_rejects_delivery_hours_evidence(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=["Delivery is available until 9 PM."])
+    search = Mock()
+    search.search.return_value = {"found": True, "results": [
+        {"text": "We deliver from 9:00 AM to 9:00 PM, every day.", "source": "Delivery times and fees", "file": "03-delivery-times-and-fees.md", "score": 0.9},
+    ], "error": None}
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "What are your support hours?")
+
+    assert result["reply"] == "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
+    assert result["sources"] == []
+
+
 def test_A5_customer_delivery_complaint_uses_order_tools(tmp_path: Path) -> None:
     model = FakeChatModel(responses=[
         {"tool_calls": [{"name": "get_my_orders", "args": {}}]},
@@ -159,16 +173,17 @@ def test_A5_order_cancellation_policy_uses_help_search(tmp_path: Path) -> None:
     assert model.recorded_messages == []
 
 
-def test_A5_imperative_order_cancellation_uses_customer_tools(tmp_path: Path) -> None:
-    model = FakeChatModel(responses=["I can help cancel that order."])
+def test_A5_order_id_cancellation_policy_uses_help_search(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=["Cancel that order now."])
     search = Mock()
+    search.search.return_value = {"found": False, "results": [], "error": None}
     agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
 
-    result = chat_once(agent, "C-101", "chat", "Cancel my order")
+    result = chat_once(agent, "C-101", "chat", "Can I cancel my order QB-1001?")
 
-    assert result["reply"] == "I can help cancel that order."
-    search.search.assert_not_called()
-    assert model.recorded_messages
+    assert result["reply"] == "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
+    search.search.assert_called_once_with("Can I cancel my order QB-1001?")
+    assert model.recorded_messages == []
 
 
 def test_A5_unrecognized_policy_question_fails_closed(tmp_path: Path) -> None:

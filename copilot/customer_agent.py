@@ -43,6 +43,13 @@ _QUESTION_STARTS = (
 )
 _POLICY_STOPWORDS = {"what", "when", "where", "which", "who", "why", "how", "will", "would", "your", "you", "are", "does", "this", "that", "from", "with", "have", "can", "could", "do", "is", "the", "much"}
 _GENERIC_HELP_TERMS = {"polic", "deliv", "area", "areas", "fee", "fees", "pay", "payme", "suppo", "hour", "acce", "avai"}
+_HELP_TOPIC_TERMS = {
+    "support": {"suppo", "contact", "person", "talk"},
+    "delivery": {"deliv", "deliver", "area", "areas", "fee", "fees"},
+    "refund": {"refund", "refun", "damag"},
+    "payment": {"pay", "payme", "jazzc", "easyp"},
+    "cancellation": {"cancel", "chang"},
+}
 _URDU_SCRIPT = re.compile(r"[\u0600-\u06ff]")
 _DELIVERY_ISSUE_WORDS = (
     "late", "delayed", "missing", "not arrived", "hasn't arrived", "has not arrived",
@@ -61,7 +68,7 @@ _REFUND_REQUEST_TERMS = (
 _ORDER_OPERATION_TERMS = _DELIVERY_ISSUE_WORDS + (
     "status", "track", "check", "where", "kahan", "kidhar", "nahi aya", "nahi aaya",
     "nahi mila", "der se", "abhi tak", "کہاں", "نہیں آیا", "نہیں ملا", "تاخیر",
-    "دیر", "چیک", "ٹریک", "حالت", "اسٹیٹس", "refund", "ریفنڈ", "واپس", "cancel",
+    "دیر", "چیک", "ٹریک", "حالت", "اسٹیٹس", "refund", "ریفنڈ", "واپس",
 )
 _ORDER_POLICY_TERMS = ("policy", "rules", "eligible", "eligibility", "time limit", "how long")
 _REFUND_POLICY_TERMS = ("refund policy", "refund rules", "refund kaise", "refund kab", "refund kitna", "refund time")
@@ -74,7 +81,7 @@ def _is_customer_order_request(normalized: str, message: str) -> bool:
     hypothetical = normalized.startswith(("what if ", "what happens if ", "if ", "agar ", "اگر "))
     policy_question = (
         any(term in normalized for term in _ORDER_POLICY_TERMS + _REFUND_POLICY_TERMS)
-        or ("cancel" in normalized and normalized.startswith(_QUESTION_STARTS) and not _ORDER_ID.search(message))
+        or any(term in normalized for term in ("cancel", "cancellation", "change"))
     )
     direct_refund = normalized.startswith("refund ") and not any(
         term in normalized for term in _REFUND_POLICY_TERMS
@@ -117,8 +124,16 @@ def _help_terms(text: str) -> set[str]:
 def _relevant_help_excerpt(message: str, evidence: list[tuple[str, str]]) -> tuple[str, str] | None:
     query_terms = _help_terms(message)
     specific_terms = query_terms - _GENERIC_HELP_TERMS
+    query_topics = {
+        topic for topic, terms in _HELP_TOPIC_TERMS.items() if query_terms & terms
+    }
     for text, source in evidence:
         evidence_terms = _help_terms(f"{source} {text}")
+        evidence_topics = {
+            topic for topic, terms in _HELP_TOPIC_TERMS.items() if evidence_terms & terms
+        }
+        if query_topics and not query_topics & evidence_topics:
+            continue
         if query_terms & evidence_terms and (not specific_terms or specific_terms & evidence_terms):
             return text[:500], source
     return None
