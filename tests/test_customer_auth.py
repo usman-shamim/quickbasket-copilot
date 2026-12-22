@@ -69,3 +69,20 @@ def test_W8_customer_web_is_served_by_customer_app(tmp_path):
     assert client.get("/assets/chat.js").status_code == 200
     assert client.get("/assets/chat.css").status_code == 200
     assert client.post("/approve", json={}).status_code == 404
+
+
+def test_G4_three_blocked_messages_create_one_customer_ticket(tmp_path):
+    customers = {"C-101": {"phone": "0300-1234567"}}
+    desk = TicketDesk()
+    model = FakeChatModel()
+    client = TestClient(create_app(model=model, store=Store(), desk=desk, customers=customers,
+                                   log_path=str(tmp_path / "log.jsonl")))
+    session = client.post("/api/login", json={"customer_id": "C-101", "last4": "4567"}).json()
+    headers = {"Authorization": f"Bearer {session['token']}"}
+    replies = [client.post("/api/chat", headers=headers,
+                           json={"chat_id": "blocked", "message": " "}).json() for _ in range(4)]
+
+    assert [response["ticket"] is not None for response in replies] == [False, False, True, False]
+    assert "24 hours" in replies[2]["reply"]
+    assert len(desk.for_customer("C-101")) == 1
+    assert model.response_index == 0
