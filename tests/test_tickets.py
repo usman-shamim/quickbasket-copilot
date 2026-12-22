@@ -118,3 +118,13 @@ def test_T2_summary_masks_personal_data(tmp_path):
     desk = TicketDesk(tmp_path / "desk.db")
     ticket = desk.create("C-101", "asked_for_human", "Call me at 0300-1234567")
     assert desk.get(ticket["ticket_id"])["summary"] == "Call me at [PHONE]"
+
+
+def test_T7_escalation_preserves_ticket_and_raises_priority(tmp_path):
+    desk = TicketDesk(tmp_path / "desk.db")
+    first = desk.create("C-101", "asked_for_human", "Please call", order_id="QB-1001")
+    urgent = desk.create("C-101", "safety", "Smoke from kettle", order_id="qb 1001")
+
+    assert urgent["ticket_id"] == first["ticket_id"]
+    assert desk.open_tickets()[0]["priority"] == "urgent"
+    assert desk.for_customer("C-102") == []
