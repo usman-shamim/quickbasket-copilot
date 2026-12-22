@@ -15,7 +15,7 @@ Customers need accurate answers from QuickBasket's help center. Search should re
 - K2: Split pages by headings and long sections into overlapping chunks of at most 800 characters; retain file, title and heading metadata.
 - K3: Embed chunks and queries with the configured `gemini-embedding-2` model.
 - K4: Store vectors in the configured Pinecone index using its dense embedding configuration.
-- K5: Rebuild replaces the collection and reports page/chunk totals without duplicates.
+- K5: Rebuild refreshes the help documents in their dedicated namespace and reports page and chunk totals without duplicates.
 - K6: Search returns at most three best-first chunks with text, source and score.
 - K7: Below-cutoff results are reported as not found.
 - K8: Search failures return a clear error and do not crash the app.
@@ -28,7 +28,7 @@ Customers need accurate answers from QuickBasket's help center. Search should re
 - K5-a: Given the same pages, when rebuild runs twice, then both runs report identical page and chunk counts.
 - K6-a: Given a relevant query, then up to three results are ordered by descending score and include text, source and score.
 - K7-a: Given a best score below MIN_SCORE, then found is false and results are empty.
-- K8-a: Given an unavailable Qdrant service, then search returns found false and a clear error without raising to the caller.
+- K8-a: Given an unavailable Pinecone service, then search returns found false and a clear error without raising to the caller.
 
 ## 5. Edge cases
 - Missing/empty help folder; page with no section heading; Unicode and Urdu text; Pinecone index unavailable or dimension mismatch.

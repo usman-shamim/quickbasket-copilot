@@ -22,7 +22,7 @@ Each chunk stores text and metadata: file, title, heading, source. Pinecone inde
 |---|---|---|---|
 | load_help_pages | folder | list[Document] | K1 |
 | split_pages | pages, max_chars | list[Document] | K2 |
-| build_index | client, model/index settings, folder | page/chunk counts | K3–K5 |
+| build_index | Pinecone index, namespace, folder | page/chunk counts | K3–K5 |
 | HelpSearch.search | query | found/results/error dict | K3, K6–K8 |
 
 ## 5. Screens
@@ -38,7 +38,8 @@ No screens. CLI prints page and chunk totals after rebuilding.
 | test_K5_rebuild_is_repeatable | K5 | tests/test_knowledge.py |
 | test_K6_search_returns_best_three | K6 | tests/test_knowledge.py |
 | test_K7_below_cutoff_is_not_found | K7 | tests/test_knowledge.py |
-| test_K8_qdrant_error_is_returned | K8 | tests/test_knowledge.py |
+| test_K8_pinecone_error_is_returned | K8 | tests/test_knowledge.py |
 
 ## 7. Risks
 - Pinecone hosted model access may depend on account plan; validate account eligibility, model name and index dimension before implementation.
+- Use the Pinecone Documents API on the `chunk_text` field for both ingestion and search. Use stable IDs and remove stale help IDs after successfully upserting the current corpus. Scope both operations to the help namespace.
