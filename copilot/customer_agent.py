@@ -31,13 +31,32 @@ CUSTOMER_TOOL_NAMES = [
 _NOT_FOUND = "No order found."
 _NO_HELP = "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
 _TOOL_ERROR = "Sorry, QuickBasket couldn't complete that request. Would you like me to create a ticket?"
-_POLICY_WORDS = ("deliver", "delivery", "area", "refund policy", "return", "payment", "pay", "promo", "warranty", "privacy", "cancel", "substitut", "support hours", "open")
-_POLICY_STOPWORDS = {"what", "when", "where", "which", "your", "are", "does", "this", "that", "from", "with", "have"}
+_POLICY_WORDS = (
+    "policy", "deliver", "delivery", "area", "fee", "fees", "payment", "pay",
+    "accepted", "available", "sell", "promo", "warranty", "privacy", "cancel",
+    "substitut", "support", "hours", "gift card", "jazzcash", "easypaisa",
+)
+_QUESTION_STARTS = (
+    "what ", "when ", "where ", "which ", "who ", "why ", "how ", "can ",
+    "could ", "do ", "does ", "is ", "are ", "will ", "would ", "kya ",
+    "kaise ", "kahan ", "kab ", "kitna ", "kitni ", "milta ", "milti ",
+)
+_POLICY_STOPWORDS = {"what", "when", "where", "which", "your", "are", "does", "this", "that", "from", "with", "have", "can", "could", "do", "is", "the"}
+_GENERIC_HELP_TERMS = {"polic", "deliv", "area", "areas", "fee", "fees", "pay", "payme", "suppo", "hour", "acce", "avai"}
 
 
 def _needs_help_search(message: str) -> bool:
+    normalized = " ".join(message.casefold().split())
+    if "order" in normalized and "policy" not in normalized:
+        return False
+    if "refund" in normalized and "policy" not in normalized and not normalized.startswith(_QUESTION_STARTS):
+        return False
+    return normalized.endswith("?") or normalized.startswith(_QUESTION_STARTS) or any(word in normalized for word in _POLICY_WORDS)
+
+
+def _wants_ticket(message: str) -> bool:
     normalized = message.casefold()
-    return any(word in normalized for word in _POLICY_WORDS)
+    return any(term in normalized for term in ("ticket", "human", "person", "staff", "agent", "insaan", "insan", "support team"))
 
 
 def _help_terms(text: str) -> set[str]:
@@ -49,8 +68,10 @@ def _help_terms(text: str) -> set[str]:
 
 def _relevant_help_excerpt(message: str, evidence: list[tuple[str, str]]) -> tuple[str, str] | None:
     query_terms = _help_terms(message)
+    specific_terms = query_terms - _GENERIC_HELP_TERMS
     for text, source in evidence:
-        if query_terms & _help_terms(text):
+        evidence_terms = _help_terms(text)
+        if query_terms & evidence_terms and (not specific_terms or specific_terms & evidence_terms):
             return text[:500], source
     return None
 
@@ -302,7 +323,7 @@ def build_customer_agent(
     log_path: str = "logs/copilot.jsonl",
 ) -> Any:
     """Build a tool agent with checkpoint state scoped to the signed-in customer."""
-    return create_agent(
+    agent = create_agent(
         model, tools=_customer_tools(model, store, desk, search, customers),
         system_prompt=_CUSTOMER_SYSTEM, context_schema=CustomerContext,
         checkpointer=InMemorySaver() if checkpointer is None else checkpointer,
@@ -312,6 +333,10 @@ def build_customer_agent(
             _PIIMaskMiddleware(),
         ],
     )
+    agent._customer_model = model
+    agent._customer_desk = desk
+    agent._customer_customers = customers
+    return agent
 
 
 def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[str, Any]:
@@ -365,6 +390,16 @@ def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[
         if excerpt is None:
             reply = fallback or _NO_HELP
             sources = []
+            if reply == _NO_HELP and _wants_ticket(message) and ticket is None:
+                desk = getattr(agent, "_customer_desk", None)
+                if desk is not None:
+                    created = open_customer_ticket(
+                        getattr(agent, "_customer_model", None), desk,
+                        getattr(agent, "_customer_customers", {}), customer_id,
+                        "not_found", message,
+                    )
+                    if created.get("ok"):
+                        ticket = {"ticket_id": created["ticket_id"], "status": created["status"]}
         else:
             text, source = excerpt
             reply = f"From: {source}: {text}"

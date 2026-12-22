@@ -12,7 +12,7 @@ Let customers safely ask about help topics, their own orders, products, refunds 
 
 ## 3. Rules
 - A1–A3: Login uses customer ID and phone last four; failures are indistinguishable; session token is unguessable; identity comes only from session.
-- A4–A7: Exactly eight tools; help answers cite search results; order facts come from tools; chat memory is isolated by customer and chat; foreign/missing orders have identical responses.
+- A4–A7: Exactly eight tools; every likely help answer is grounded in a relevant search excerpt with its matching source; order facts come from tools; chat memory is isolated by customer and chat; foreign/missing orders have identical responses.
 - A8–A12: Provide health/login/logout/chat/ticket endpoints; return reply, sources and ticket; require auth and configured CORS; recover from tool failures; logs include customer ID but never tokens.
 
 ## 4. Acceptance criteria
@@ -20,7 +20,7 @@ Let customers safely ask about help topics, their own orders, products, refunds 
 - A2-a: Successful login returns a high-entropy token and protected endpoints reject missing/invalid tokens.
 - A3-a: Customer ID in all data access is taken from authenticated session context.
 - A4-a: Agent exposes exactly the named eight customer tools.
-- A5-a: Help answer cites its retrieved source; below-cutoff search is disclosed and offered a ticket; order details are tool sourced.
+- A5-a: Help answer emits only a relevant retrieved excerpt with its matching source; below-cutoff or unsupported search is disclosed, and an explicit staff/ticket request creates a `not_found` ticket; order details are tool sourced.
 - A6-a: Same customer/chat retains history; another chat or customer sees none of it.
 - A7-a: Foreign and nonexistent order lookups return identical customer-visible text.
 - A8/A9-a: Health and authenticated API endpoints return the documented response shapes, including sources and optional ticket.

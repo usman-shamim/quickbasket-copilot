@@ -79,7 +79,7 @@ Phase 1 settings (`MODEL`, `OPENAI_API_KEY`, `STORE_TODAY`, and `REQUESTS_PER_MI
 
 - `load_customers`, `check_login`, `CustomerContext`, `CUSTOMER_TOOL_NAMES`, `build_customer_agent`, and `chat_once` retain their documented names and signatures.
 - The eight customer tools are `search_help`, `get_my_orders`, `get_order`, `find_products`, `check_refund`, `request_refund`, `create_ticket`, and `check_my_tickets`.
-- Customer identity comes only from authenticated context. Help answers emit only a short masked excerpt from relevant successful search results with its source; missing, empty, irrelevant, or failed search returns the not-found/ticket fallback.
+- Customer identity comes only from authenticated context. Any likely help/policy turn must be grounded before a reply is returned, including English, Urdu, and Roman Urdu phrasing. Help answers emit only a short masked excerpt from a relevant successful search result with its paired source; missing, empty, irrelevant, or failed search returns the not-found/ticket fallback. A `not_found` ticket is created when the customer explicitly asks for staff/ticket handling.
 - Every ticket path runs triage when possible and persists `category`, `priority`, `language`, `order_id`, `summary`, and `needs_human`. Triage failure preserves safe reason defaults.
 
 ### `copilot/api.py`
