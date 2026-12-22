@@ -262,9 +262,11 @@ def run_staff(argv: list[str], db_path: str | None = None) -> int:
     status.add_argument("status")
     approve = sub.add_parser("approve")
     approve.add_argument("ticket_id")
+    approve.add_argument("claim_id", type=int, nargs="?")
     reject = sub.add_parser("reject")
     reject.add_argument("ticket_id")
     reject.add_argument("reason")
+    reject.add_argument("claim_id", type=int, nargs="?")
     args = parser.parse_args(argv)
     db_path = db_path or _env().get("DB_PATH", "db/quickbasket.db")
     desk = TicketDesk(db_path, log_path=DEFAULT_LOG_PATH)
@@ -281,9 +283,9 @@ def run_staff(argv: list[str], db_path: str | None = None) -> int:
     elif args.action == "status":
         result = desk.set_status(args.ticket_id, args.status)
     elif args.action == "approve":
-        result = approve_refund_ticket(desk, Store(db_path=db_path), args.ticket_id)
+        result = approve_refund_ticket(desk, Store(db_path=db_path), args.ticket_id, args.claim_id)
     else:
-        result = reject_refund_ticket(desk, args.ticket_id, args.reason)
+        result = reject_refund_ticket(desk, args.ticket_id, args.reason, args.claim_id)
     print(json.dumps(result, ensure_ascii=False))
     return 0 if result.get("ok") else 1
 

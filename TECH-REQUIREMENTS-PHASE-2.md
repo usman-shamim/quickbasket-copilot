@@ -73,7 +73,7 @@ Phase 1 settings (`MODEL`, `OPENAI_API_KEY`, `STORE_TODAY`, and `REQUESTS_PER_MI
 - `desk.create(customer_id, reason, summary, category="other", priority=None, order_id=None, chat_summary="", refund=None, language="english", needs_human=False)` returns the documented ticket result and persists all triage fields.
 - `desk.get(ticket_id)` returns every stored ticket field, including `category`, `priority`, `language`, `needs_human`, `order_id`, `summary`, and `refund`.
 - `desk.for_customer(customer_id)` returns only the customer-safe projection: `ticket_id`, `status`, `summary`, `order_id`, and `staff_reply`.
-- Status transitions, deduplication, staff replies, refund approval, and refund rejection follow the Phase 2 ticket rules. Refund approval rechecks store rules in Python.
+- Status transitions, deduplication, staff replies, refund approval, and refund rejection follow the Phase 2 ticket rules. Refund claims are individual durable records; approval/rejection accepts an optional `claim_id`, and approval rechecks store rules in Python.
 
 ### `copilot/customer_agent.py`
 

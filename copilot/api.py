@@ -423,7 +423,7 @@ def create_app(
     ) -> dict[str, Any]:
         nonlocal agent, store, model
         customer_id, token = customer_session(authorization)
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", request.chat_id):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", request.chat_id) or token in request.chat_id:
             raise HTTPException(400, "Invalid chat ID.")
         _validate_thread_id(request.chat_id)
         message = request.message.replace(token, "[REDACTED]")

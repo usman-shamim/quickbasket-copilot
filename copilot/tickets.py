@@ -78,8 +78,39 @@ class TicketDesk:
             self.connection.execute("ALTER TABLE tickets ADD COLUMN language TEXT NOT NULL DEFAULT 'english'")
         if "needs_human" not in columns:
             self.connection.execute("ALTER TABLE tickets ADD COLUMN needs_human INTEGER NOT NULL DEFAULT 0")
-        self.connection.execute("CREATE TABLE IF NOT EXISTS refund_claims (ticket_id TEXT PRIMARY KEY)")
+        claim_columns = {
+            row[1] for row in self.connection.execute("PRAGMA table_info(refund_claims)")
+        }
+        if claim_columns and "claim_id" not in claim_columns:
+            self.connection.execute("ALTER TABLE refund_claims RENAME TO refund_claims_legacy")
+        self.connection.execute(
+            """CREATE TABLE IF NOT EXISTS refund_claims (
+                claim_id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id TEXT NOT NULL,
+                sku TEXT NOT NULL, amount INTEGER NOT NULL, refund_reason TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending', staff_reason TEXT NOT NULL DEFAULT '',
+                refund_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                UNIQUE(ticket_id, sku, refund_reason)
+            )"""
+        )
+        self._migrate_refund_claims()
         self.connection.commit()
+
+    def _migrate_refund_claims(self) -> None:
+        rows = self.connection.execute(
+            "SELECT ticket_id, refund_json FROM tickets WHERE refund_json IS NOT NULL"
+        ).fetchall()
+        now = datetime.now(timezone.utc).isoformat()
+        for row in rows:
+            try:
+                refund = json.loads(row["refund_json"])
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(refund, dict) or not {"sku", "amount", "refund_reason"} <= refund.keys():
+                continue
+            self.connection.execute(
+                "INSERT OR IGNORE INTO refund_claims(ticket_id,sku,amount,refund_reason,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+                (row["ticket_id"], refund["sku"], refund["amount"], refund["refund_reason"], now, now),
+            )
 
     def _log(self, event: str, **fields: Any) -> None:
         if self.log_path:
@@ -123,25 +154,42 @@ class TicketDesk:
                 "UPDATE tickets SET internal_note=?, updated_at=?, priority=?, language=?, needs_human=? WHERE ticket_id=?",
                 (note[:5000], now, elevated, language, int(needs_human or row["needs_human"]), row["ticket_id"]),
             )
-            if refund and not row["refund_json"]:
-                self.connection.execute(
-                    "UPDATE tickets SET reason='refund_review', category='refund', refund_json=? WHERE ticket_id=?",
-                    (json.dumps(refund), row["ticket_id"]),
-                )
-            return {"ok": True, "ticket_id": row["ticket_id"], "status": row["status"], "existing": True}
+            claim_id = self._add_refund_claim(row["ticket_id"], refund, now) if refund else None
+            return {"ok": True, "ticket_id": row["ticket_id"], "status": row["status"], "existing": True, **({"claim_id": claim_id} if claim_id else {})}
         seq = self.connection.execute("SELECT COALESCE(MAX(seq),0)+1 FROM tickets").fetchone()[0]
         ticket_id = f"T-{seq:04d}"
         self.connection.execute(
             "INSERT INTO tickets(ticket_id,customer_id,order_id,category,priority,status,reason,summary,chat_summary,language,needs_human,created_at,updated_at,refund_json) VALUES(?,?,?,?,?,'open',?,?,?,?,?,?,?,?)",
             (ticket_id, customer_id, order_id, category, priority, reason, cleaned, _mask_ticket_text(chat_summary)[:500], language, int(needs_human), now, now, json.dumps(refund) if refund else None),
         )
-        return {"ok": True, "ticket_id": ticket_id, "status": "open", "existing": False}
+        claim_id = self._add_refund_claim(ticket_id, refund, now) if refund else None
+        return {"ok": True, "ticket_id": ticket_id, "status": "open", "existing": False, **({"claim_id": claim_id} if claim_id else {})}
 
-    @staticmethod
-    def _dict(row: sqlite3.Row) -> dict[str, Any]:
+    def _add_refund_claim(self, ticket_id: str, refund: dict[str, Any], now: str) -> int:
+        self.connection.execute(
+            "UPDATE tickets SET reason='refund_review', category='refund', refund_json=COALESCE(refund_json, ?) WHERE ticket_id=?",
+            (json.dumps(refund), ticket_id),
+        )
+        self.connection.execute(
+            "INSERT OR IGNORE INTO refund_claims(ticket_id,sku,amount,refund_reason,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+            (ticket_id, refund["sku"], refund["amount"], refund["refund_reason"], now, now),
+        )
+        row = self.connection.execute(
+            "SELECT claim_id FROM refund_claims WHERE ticket_id=? AND sku=? AND refund_reason=?",
+            (ticket_id, refund["sku"], refund["refund_reason"]),
+        ).fetchone()
+        return int(row["claim_id"])
+
+    def _dict(self, row: sqlite3.Row) -> dict[str, Any]:
         item = dict(row)
         raw = item.pop("refund_json")
-        item["refund"] = json.loads(raw) if raw else None
+        legacy = json.loads(raw) if raw else None
+        claims = self.connection.execute(
+            "SELECT claim_id,sku,amount,refund_reason,status,staff_reason,refund_id FROM refund_claims WHERE ticket_id=? ORDER BY claim_id",
+            (item["ticket_id"],),
+        ).fetchall()
+        item["refunds"] = [dict(claim) for claim in claims]
+        item["refund"] = item["refunds"][0] if item["refunds"] else legacy
         item["needs_human"] = bool(item["needs_human"])
         return item
 
@@ -166,7 +214,7 @@ class TicketDesk:
         with self._lock, self.connection:
             updated = self.connection.execute(
                 "UPDATE tickets SET status=?,updated_at=? WHERE ticket_id=? AND status=? "
-                "AND NOT EXISTS (SELECT 1 FROM refund_claims WHERE ticket_id=?)",
+                "AND NOT EXISTS (SELECT 1 FROM refund_claims WHERE ticket_id=? AND status='processing')",
                 (status, datetime.now(timezone.utc).isoformat(), ticket_id, ticket["status"], ticket_id),
             ).rowcount
         if not updated:
@@ -181,7 +229,7 @@ class TicketDesk:
         with self._lock, self.connection:
             updated = self.connection.execute(
                 "UPDATE tickets SET staff_reply=?,status='waiting_on_customer',updated_at=? "
-                "WHERE ticket_id=? AND status=? AND NOT EXISTS (SELECT 1 FROM refund_claims WHERE ticket_id=?)",
+                "WHERE ticket_id=? AND status=? AND NOT EXISTS (SELECT 1 FROM refund_claims WHERE ticket_id=? AND status='processing')",
                 (_mask_ticket_text(text)[:500], datetime.now(timezone.utc).isoformat(), ticket_id, ticket["status"], ticket_id),
             ).rowcount
         if not updated:
@@ -199,50 +247,100 @@ class TicketDesk:
         return {"ok": True}
 
 
-def approve_refund_ticket(desk: TicketDesk, store: Store, ticket_id: str) -> dict[str, Any]:
+def _pending_claim(desk: TicketDesk, ticket_id: str, claim_id: int | None) -> sqlite3.Row | None:
+    if claim_id is not None:
+        return desk.connection.execute(
+            "SELECT * FROM refund_claims WHERE ticket_id=? AND claim_id=? AND status='pending'",
+            (ticket_id, claim_id),
+        ).fetchone()
+    rows = desk.connection.execute(
+        "SELECT * FROM refund_claims WHERE ticket_id=? AND status='pending' ORDER BY claim_id",
+        (ticket_id,),
+    ).fetchall()
+    return rows[0] if len(rows) == 1 else None
+
+
+def approve_refund_ticket(
+    desk: TicketDesk, store: Store, ticket_id: str, claim_id: int | None = None,
+) -> dict[str, Any]:
     ticket = desk.get(ticket_id)
-    if not ticket or ticket["reason"] != "refund_review" or not ticket["refund"] or "resolved" not in MOVES[ticket["status"]]:
+    if not ticket or ticket["reason"] != "refund_review" or "resolved" not in MOVES[ticket["status"]]:
         return {"ok": False, "error": "Refund ticket not found."}
     with desk._lock, desk.connection:
+        claim = _pending_claim(desk, ticket_id, claim_id)
+        if claim is None:
+            return {"ok": False, "error": "A unique pending refund claim is required."}
         claimed = desk.connection.execute(
-            "INSERT OR IGNORE INTO refund_claims SELECT ticket_id FROM tickets "
-            "WHERE ticket_id=? AND status=? AND reason='refund_review'", (ticket_id, ticket["status"]),
+            "UPDATE refund_claims SET status='processing',updated_at=? WHERE claim_id=? AND status='pending'",
+            (datetime.now(timezone.utc).isoformat(), claim["claim_id"]),
         ).rowcount
     if not claimed:
-        return {"ok": False, "error": "Refund ticket already changed or is being processed."}
-    refund = ticket["refund"]
+        return {"ok": False, "error": "Refund claim already changed or is being processed."}
     try:
-        result = store.issue_refund(ticket["order_id"], refund["sku"], refund["refund_reason"])
+        result = store.issue_refund(ticket["order_id"], claim["sku"], claim["refund_reason"])
     except Exception:
         with desk._lock, desk.connection:
-            desk.connection.execute("DELETE FROM refund_claims WHERE ticket_id=?", (ticket_id,))
+            desk.connection.execute(
+                "UPDATE refund_claims SET status='pending',updated_at=? WHERE claim_id=? AND status='processing'",
+                (datetime.now(timezone.utc).isoformat(), claim["claim_id"]),
+            )
         raise
+    now = datetime.now(timezone.utc).isoformat()
     with desk._lock, desk.connection:
         if result.get("ok"):
             desk.connection.execute(
-                "UPDATE tickets SET status='resolved',updated_at=? WHERE ticket_id=?",
-                (datetime.now(timezone.utc).isoformat(), ticket_id),
+                "UPDATE refund_claims SET status='paid',refund_id=?,updated_at=? WHERE claim_id=?",
+                (result["refund_id"], now, claim["claim_id"]),
             )
-        desk.connection.execute("DELETE FROM refund_claims WHERE ticket_id=?", (ticket_id,))
+            pending = desk.connection.execute(
+                "SELECT 1 FROM refund_claims WHERE ticket_id=? AND status IN ('pending','processing') LIMIT 1",
+                (ticket_id,),
+            ).fetchone()
+            if pending is None:
+                desk.connection.execute(
+                    "UPDATE tickets SET status='resolved',updated_at=? WHERE ticket_id=?",
+                    (now, ticket_id),
+                )
+        else:
+            desk.connection.execute(
+                "UPDATE refund_claims SET status='rejected',staff_reason=?,updated_at=? WHERE claim_id=?",
+                (result.get("error", "Refund was not eligible."), now, claim["claim_id"]),
+            )
+    result = {**result, "claim_id": claim["claim_id"]}
     if result.get("ok"):
-        desk._log("ticket_updated", ticket_id=ticket_id, status="resolved", customer_id=ticket["customer_id"])
+        status = desk.get(ticket_id)["status"]
+        desk._log("ticket_updated", ticket_id=ticket_id, status=status, customer_id=ticket["customer_id"])
         desk._log("refund_paid", refund_id=result["refund_id"], amount=result["amount"], customer_id=ticket["customer_id"])
     return result
 
 
-def reject_refund_ticket(desk: TicketDesk, ticket_id: str, reason: str) -> dict[str, Any]:
+def reject_refund_ticket(
+    desk: TicketDesk, ticket_id: str, reason: str, claim_id: int | None = None,
+) -> dict[str, Any]:
     ticket = desk.get(ticket_id)
     if not ticket or ticket["reason"] != "refund_review" or "resolved" not in MOVES[ticket["status"]]:
         return {"ok": False, "error": "Refund ticket not found."}
     if not reason.strip():
         return {"ok": False, "error": "A rejection reason is required."}
     with desk._lock, desk.connection:
+        claim = _pending_claim(desk, ticket_id, claim_id)
+        if claim is None:
+            return {"ok": False, "error": "A unique pending refund claim is required."}
+        now = datetime.now(timezone.utc).isoformat()
         updated = desk.connection.execute(
-            "UPDATE tickets SET staff_reply=?,status='resolved',updated_at=? WHERE ticket_id=? AND status=? "
-            "AND NOT EXISTS (SELECT 1 FROM refund_claims WHERE ticket_id=?)",
-            (_mask_ticket_text(reason)[:500], datetime.now(timezone.utc).isoformat(), ticket_id, ticket["status"], ticket_id),
+            "UPDATE refund_claims SET status='rejected',staff_reason=?,updated_at=? WHERE claim_id=? AND status='pending'",
+            (_mask_ticket_text(reason)[:500], now, claim["claim_id"]),
         ).rowcount
-    if not updated:
-        return {"ok": False, "error": "Refund ticket already changed or is being processed."}
-    desk._log("ticket_updated", ticket_id=ticket_id, status="resolved", customer_id=ticket["customer_id"])
-    return {"ok": True}
+        if not updated:
+            return {"ok": False, "error": "Refund claim already changed or is being processed."}
+        pending = desk.connection.execute(
+            "SELECT 1 FROM refund_claims WHERE ticket_id=? AND status IN ('pending','processing') LIMIT 1",
+            (ticket_id,),
+        ).fetchone()
+        status = "resolved" if pending is None else ticket["status"]
+        desk.connection.execute(
+            "UPDATE tickets SET staff_reply=?,status=?,updated_at=? WHERE ticket_id=? AND status=?",
+            (_mask_ticket_text(reason)[:500], status, now, ticket_id, ticket["status"]),
+        )
+    desk._log("ticket_updated", ticket_id=ticket_id, status=status, customer_id=ticket["customer_id"])
+    return {"ok": True, "claim_id": claim["claim_id"]}

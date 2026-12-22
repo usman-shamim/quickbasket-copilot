@@ -111,6 +111,23 @@ def test_T4_ticket_priority_cannot_be_lowered(tmp_path):
     assert desk.get(ticket["ticket_id"])["priority"] == "urgent"
 
 
+def test_T8_multiple_refund_claims_on_one_order_ticket_are_individual(tmp_path):
+    desk = TicketDesk(tmp_path / "desk.db")
+    store = Store(today="2026-12-21")
+    first = desk.create("C-101", "refund_review", "Review milk", order_id="QB-1001",
+                        refund={"sku": "F-102", "amount": 520, "refund_reason": "damaged"})
+    second = desk.create("C-101", "refund_review", "Review rice", order_id="QB-1001",
+                         refund={"sku": "G-201", "amount": 2350, "refund_reason": "damaged"})
+
+    saved = desk.get(first["ticket_id"])
+    assert second["ticket_id"] == first["ticket_id"]
+    assert {claim["sku"] for claim in saved["refunds"]} == {"F-102", "G-201"}
+    assert approve_refund_ticket(desk, store, first["ticket_id"], first["claim_id"])["ok"]
+    assert desk.get(first["ticket_id"])["status"] == "open"
+    assert approve_refund_ticket(desk, store, second["ticket_id"], second["claim_id"])["ok"]
+    assert desk.get(first["ticket_id"])["status"] == "resolved"
+
+
 def test_T11_refund_approval_rechecks_store_rules(tmp_path):
     desk = TicketDesk(str(tmp_path / "tickets.sqlite"))
     store = Store(today="2026-12-21")

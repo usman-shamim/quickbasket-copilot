@@ -100,6 +100,24 @@ def test_A5_irrelevant_help_hit_fails_closed(tmp_path: Path) -> None:
     assert result["sources"] == []
 
 
+def test_A5_help_excerpt_keeps_matching_source(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=[
+        {"tool_calls": [{"name": "search_help", "args": {"query": "delivery areas"}}]},
+        "Unsupported answer.",
+    ])
+    search = Mock()
+    search.search.return_value = {"found": True, "results": [
+        {"text": "Refunds are reviewed within seven days.", "source": "Refund policy", "file": "refund.md", "score": 0.9},
+        {"text": "We deliver across Karachi areas.", "source": "Delivery areas", "file": "delivery.md", "score": 0.8},
+    ], "error": None}
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "What are your delivery areas")
+
+    assert result["reply"] == "From: Delivery areas: We deliver across Karachi areas."
+    assert result["sources"] == ["Delivery areas"]
+
+
 def test_A5_contradictory_model_reply_is_replaced_by_help_excerpt(tmp_path: Path) -> None:
     model = FakeChatModel(responses=[
         {"tool_calls": [{"name": "search_help", "args": {"query": "Can I pay with JazzCash?"}}]},
