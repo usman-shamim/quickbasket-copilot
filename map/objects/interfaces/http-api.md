@@ -1,18 +1,19 @@
 ---
 type: object
-title: HTTP API
-description: FastAPI workspace, chat/approval endpoints, and desk data reads
+title: Staff HTTP API
+description: FastAPI staff workspace, chat/approval endpoints, and desk data reads
 cluster: interfaces
 universe: live
 status: verified
-verified: "2026-12-19; branch bonus/frontend; base 2b2ccc0"
-entity: copilot.api.create_app
+verified: "2026-12-22; phase2/customer-assistant worktree"
+entity: copilot.api.create_staff_app
 ---
 
-# HTTP API
+# Staff HTTP API
 
-The FastAPI application gives browser clients isolated chat workspaces and
-read/decision endpoints backed by the Python agent and store.
+The staff FastAPI application gives the React desk isolated chat workspaces
+and read/decision endpoints backed by the Python agent and store. Customer
+web/API behavior is documented separately in [Customer web chat and API](customer-web.md).
 
 ## Why this shape
 
@@ -21,15 +22,15 @@ approvals and delegates business decisions to backend modules.
 
 ## Shape
 
-- `create_app` constructs a per-app `_Workspace`.
-- `POST /chat` invokes the agent; `POST /approve` resumes a pending thread.
+- `create_staff_app` constructs a per-app `_Workspace`.
+- `copilot.api:app` exposes the staff app; `POST /chat` invokes the agent and
+  `POST /approve` resumes a pending thread.
 - Read endpoints expose pending approvals, refunds, tickets, and log summary.
 - Public values are PII-masked before they leave the API.
 
-Citations: `../../../copilot/api.py:90`, `../../../copilot/api.py:120`,
-`../../../copilot/api.py:188`, `../../../copilot/api.py:208`,
-`../../../copilot/api.py:220`, `../../../copilot/api.py:267`,
-`../../../copilot/api.py:279`.
+Citations: `../../../copilot/api.py:210`, `../../../copilot/api.py:224`,
+`../../../copilot/api.py:237`, `../../../copilot/api.py:279`,
+`../../../copilot/api.py:506`.
 
 ## Connected to
 
@@ -50,7 +51,8 @@ Citations: `../../../copilot/api.py:90`, `../../../copilot/api.py:120`,
 | Surface | Role |
 |---|---|
 | Staff frontend | Sends chat/decisions and reads desk data |
-| Agent and Store | Execute the API's application behavior |
+| `create_app` | Serves the separate customer web/API surface |
+| Agent and Store | Execute the staff API's application behavior |
 | Tests | Exercise endpoints with fake models |
 
 ## See

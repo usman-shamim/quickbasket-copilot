@@ -2,6 +2,6 @@
 # Interfaces
 
 - [Customer web chat and API](customer-web.md) - Sign in, chat, and view private tickets from the customer site (verified)
-- [HTTP API](http-api.md) - FastAPI workspace, chat/approval endpoints, and desk data reads (verified)
+- [Staff HTTP API](http-api.md) - FastAPI staff workspace, chat/approval endpoints, and desk data reads (verified)
 - [Staff frontend](staff-frontend.md) - React staff desk for customer chat and refund decisions (verified)
 - [Terminal CLI](terminal-cli.md) - Staff chat, log summaries, and ticket triage commands (verified)

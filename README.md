@@ -25,7 +25,7 @@ uv run python -m copilot.cli logs
 uv run python -m copilot.cli triage "Mera order QB 1017 abhi tak nahi aaya"
 ```
 
-API endpoints: `POST /chat`, `POST /approve`, `GET /refunds`, `GET /tickets`,
+Staff API endpoints: `POST /chat`, `POST /approve`, `GET /refunds`, `GET /tickets`,
 `GET /logs/summary`, and `GET /pending_approvals`.
 
 ## Run the customer web chat
