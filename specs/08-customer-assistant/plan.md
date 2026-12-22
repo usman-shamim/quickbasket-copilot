@@ -17,6 +17,8 @@ Build the customer agent with `create_agent`, context-bound identity and exactly
 ## 3. Data
 Session maps opaque token to customer ID; token never enters logs. Agent context carries customer ID. Chat thread ID combines customer ID and chat ID.
 
+Middleware order: customer input guard and audit hooks, model call limit, refund tool call limit, then PII masking. The customer guard checks for disclosure before tools execute. The turn response uses only sources and ticket results from that turn.
+
 ## 4. Functions
 | Function | Input | Output | Rules |
 |---|---|---|---|
