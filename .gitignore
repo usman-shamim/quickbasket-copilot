@@ -11,6 +11,8 @@ __pycache__/
 
 # Logs from running the copilot
 logs/
+db/
+qdrant_data/
 
 # Frontend
 frontend/node_modules/

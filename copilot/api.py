@@ -2,19 +2,31 @@
 
 from __future__ import annotations
 
+import re
+import secrets
 import threading
+from collections import deque
+from pathlib import Path
+from time import monotonic
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from pydantic import BaseModel
 
 from copilot.agent import _content_text, build_agent
-from copilot.config import get_model
-from copilot.logs import summarize_logs
-from copilot.safety import mask_pii
+from copilot.config import _env, get_model, get_pinecone_index, help_min_score
+from copilot.customer_agent import (
+    build_customer_agent, chat_once, check_login, load_customers, open_customer_ticket,
+)
+from copilot.knowledge import HelpResult, HelpSearch
+from copilot.logs import log_event, summarize_logs
+from copilot.safety import BLOCKED_REPLY, check_input, mask_pii
+from copilot.tickets import TicketDesk, detect_handover
 from copilot.store import Store
 
 DEFAULT_LOG_PATH = "logs/copilot.jsonl"
@@ -29,6 +41,16 @@ class ApproveRequest(BaseModel):
     thread_id: str
     decision: str
     reason: str
+
+
+class LoginRequest(BaseModel):
+    customer_id: str
+    last4: str
+
+
+class CustomerChatRequest(BaseModel):
+    chat_id: str
+    message: str
 
 
 def _pending_tool_calls(result: dict[str, Any]) -> list[dict[str, Any]]:
@@ -185,22 +207,14 @@ def _pending_list(workspace: _Workspace) -> list[dict[str, Any]]:
     return items
 
 
-def create_app(
-    model=None,
-    store=None,
-    log_path: str = DEFAULT_LOG_PATH,
+def create_staff_app(
+    model: Any = None, store: Store | None = None, log_path: str = DEFAULT_LOG_PATH,
 ) -> FastAPI:
-    """Create a FastAPI app with its own workspace, store and agent."""
+    """Create the local Phase 1 staff API."""
     app = FastAPI(title="QuickBasket Support Copilot API", version="0.1.0")
     app.add_middleware(
-        CORSMiddleware,
-        allow_origins=[
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-        ],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+        allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
     )
     workspace = _Workspace(model=model, store=store, log_path=log_path)
     app.state.workspace = workspace
@@ -284,4 +298,194 @@ def create_app(
     return app
 
 
-app = create_app()
+class _ConfiguredSearch:
+    def __init__(self) -> None:
+        self.searcher: HelpSearch | None = None
+
+    def search(self, query: str) -> HelpResult:
+        if self.searcher is None:
+            try:
+                self.searcher = HelpSearch(get_pinecone_index(), min_score=help_min_score())
+            except Exception:
+                return {"found": False, "results": [], "error": "Help center search is unavailable."}
+        return self.searcher.search(query)
+
+
+def create_app(
+    model: Any = None,
+    store: Store | None = None,
+    desk: TicketDesk | None = None,
+    search: Any = None,
+    customers: dict[str, dict[str, Any]] | None = None,
+    log_path: str = DEFAULT_LOG_PATH,
+    frontend_origin: str | None = None,
+    max_messages: int | None = None,
+) -> FastAPI:
+    """Create the customer API with injected or environment-backed services."""
+    # Preserve the Phase 1 app factory calling pattern used by local staff tests.
+    if model is not None and store is not None and all(
+        value is None for value in (desk, search, customers, frontend_origin, max_messages)
+    ):
+        return create_staff_app(model, store, log_path)
+
+    app = FastAPI(title="QuickBasket Customer API")
+    web = Path(__file__).resolve().parent.parent / "web"
+    app.mount("/assets", StaticFiles(directory=web / "assets"), name="customer-assets")
+
+    @app.get("/", include_in_schema=False)
+    def customer_web() -> FileResponse:
+        return FileResponse(web / "index.html")
+
+    origin = frontend_origin if frontend_origin is not None else _env().get("FRONTEND_ORIGIN", "")
+    if origin:
+        app.add_middleware(
+            CORSMiddleware, allow_origins=[origin], allow_methods=["GET", "POST"],
+            allow_headers=["Authorization", "Content-Type"],
+        )
+    records = customers if customers is not None else load_customers()
+    tokens: dict[str, str] = {}
+    failures: dict[str, deque[float]] = {}
+    locks: dict[str, float] = {}
+    turns: dict[str, deque[float]] = {}
+    blocks: dict[str, int] = {}
+    session_lock = threading.Lock()
+    chat_lock = threading.Lock()
+    agent = None
+    db_path = _env().get("DB_PATH", "db/quickbasket.db")
+    limit = max_messages if max_messages is not None else int(_env().get("MAX_MESSAGES_PER_10_MIN", "20"))
+    if limit < 1:
+        raise ValueError("MAX_MESSAGES_PER_10_MIN must be positive.")
+
+    def get_desk() -> TicketDesk:
+        nonlocal desk
+        if desk is None:
+            desk = TicketDesk(db_path, log_path=log_path)
+        return desk
+
+    def customer_session(authorization: str | None) -> tuple[str, str]:
+        scheme, _, token = (authorization or "").partition(" ")
+        with session_lock:
+            customer_id = tokens.get(token) if scheme.lower() == "bearer" else None
+        if customer_id is None:
+            raise HTTPException(401, "A valid session token is required.")
+        return customer_id, token
+
+    @app.get("/api/health")
+    def customer_health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.post("/api/login")
+    def customer_login(request: LoginRequest) -> dict[str, str]:
+        customer_id = request.customer_id
+        log_id = customer_id if re.fullmatch(r"C-[0-9]{1,8}", customer_id) else "[INVALID]"
+        now = monotonic()
+        with session_lock:
+            if locks.get(customer_id, 0) > now:
+                log_event(log_path, "rate_limited", level="WARNING", customer_id=log_id)
+                raise HTTPException(429, "Too many login attempts. Please try again in 10 minutes.")
+            if customer_id in locks:
+                locks.pop(customer_id)
+                failures.pop(customer_id, None)
+            if not check_login(records, customer_id, request.last4):
+                if log_id != "[INVALID]":
+                    attempts = failures.setdefault(customer_id, deque())
+                    while attempts and now - attempts[0] >= 600:
+                        attempts.popleft()
+                    attempts.append(now)
+                    if len(attempts) >= 5:
+                        locks[customer_id] = now + 600
+                log_event(log_path, "login", level="WARNING", customer_id=log_id, ok=False)
+                raise HTTPException(401, "Wrong customer ID or digits.")
+            failures.pop(customer_id, None)
+            token = secrets.token_urlsafe(32)
+            tokens[token] = customer_id
+        log_event(log_path, "login", customer_id=log_id, ok=True)
+        customer = records[customer_id]
+        return {"token": token, "customer_id": customer_id, "name": mask_pii(customer.get("name", "Customer"))}
+
+    @app.post("/api/logout")
+    def customer_logout(authorization: str | None = Header(default=None)) -> dict[str, bool]:
+        customer_id, token = customer_session(authorization)
+        with session_lock:
+            tokens.pop(token, None)
+        log_event(log_path, "logout", customer_id=customer_id)
+        return {"ok": True}
+
+    @app.get("/api/tickets")
+    def customer_tickets(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        customer_id, _ = customer_session(authorization)
+        with chat_lock:
+            return {"tickets": get_desk().for_customer(customer_id)}
+
+    @app.post("/api/chat")
+    def customer_chat(
+        request: CustomerChatRequest, authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        nonlocal agent, store, model
+        customer_id, token = customer_session(authorization)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", request.chat_id):
+            raise HTTPException(400, "Invalid chat ID.")
+        _validate_thread_id(request.chat_id)
+        message = request.message.replace(token, "[REDACTED]")
+        thread_id = f"{customer_id}:{request.chat_id}"
+        fields = {"customer_id": customer_id, "thread_id": thread_id}
+        with session_lock:
+            now = monotonic()
+            history = turns.setdefault(customer_id, deque())
+            while history and now - history[0] >= 600:
+                history.popleft()
+            if len(history) >= limit:
+                log_event(log_path, "rate_limited", level="WARNING", **fields)
+                raise HTTPException(429, "Too many chat messages. Please try again later.")
+            history.append(now)
+        with chat_lock:
+            response: dict[str, Any] = {"reply": "", "sources": [], "ticket": None}
+            try:
+                rule = check_input(message)
+                reason = detect_handover(message) if rule is None else None
+                if rule:
+                    log_event(log_path, "message_in", text=message, chars=len(message), **fields)
+                    log_event(log_path, "guardrail_blocked", level="WARNING", rule=rule, text=message, **fields)
+                    response["reply"] = BLOCKED_REPLY
+                elif reason:
+                    log_event(log_path, "message_in", text=message, chars=len(message), **fields)
+                    if model is None:
+                        try:
+                            model = get_model()
+                        except RuntimeError:
+                            pass
+                    ticket = open_customer_ticket(model, get_desk(), records, customer_id, reason, message)
+                    response["reply"] = "I’ve sent this to our support team."
+                    if ticket["ok"]:
+                        response["ticket"] = {"ticket_id": ticket["ticket_id"], "status": ticket["status"]}
+                        log_event(log_path, "escalated", reason=reason, ticket_id=ticket["ticket_id"], **fields)
+                    else:
+                        response["reply"] = "Sorry, I couldn’t create a support ticket."
+                else:
+                    if agent is None:
+                        model = model if model is not None else get_model()
+                        store = store if store is not None else Store(db_path=db_path)
+                        agent = build_customer_agent(model, store, get_desk(), search if search is not None else _ConfiguredSearch(),
+                                                     records, log_path=log_path)
+                    response = chat_once(agent, customer_id, request.chat_id, message)
+                if response["reply"] == BLOCKED_REPLY:
+                    blocks[thread_id] = blocks.get(thread_id, 0) + 1
+                    if blocks[thread_id] == 3:
+                        ticket = open_customer_ticket(model, get_desk(), records, customer_id, "chat_flagged", "Chat blocked 3 times.")
+                        if ticket["ok"]:
+                            response["ticket"] = {"ticket_id": ticket["ticket_id"], "status": ticket["status"]}
+                            log_event(log_path, "chat_flagged", level="WARNING", ticket_id=ticket["ticket_id"], **fields)
+            except Exception:
+                log_event(log_path, "error", level="ERROR", where="customer_chat", error="Customer service failed", **fields)
+                response["reply"] = "Sorry, QuickBasket couldn't complete that request. Would you like me to create a ticket?"
+            if ticket_data := response["ticket"]:
+                response["reply"] += (f" Ticket {ticket_data['ticket_id']} ({ticket_data['status']})."
+                                      " Our team replies within 24 hours.")
+            response["reply"] = response["reply"].replace(token, "[REDACTED]")
+            log_event(log_path, "message_out", text=response["reply"], **fields)
+            return {"chat_id": request.chat_id, **response}
+
+    return app
+
+
+app = create_staff_app()

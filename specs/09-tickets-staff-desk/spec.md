@@ -1,7 +1,7 @@
 # Spec: Tickets, handover and staff desk
 
 - Feature: 09 Tickets and staff desk (Phase 2 Feature 6)
-- Status: Checked
+- Status: Done
 
 ## 1. Goal
 Persist customer tickets and refunds, route issues consistently and give staff terminal tools to resolve handovers safely.

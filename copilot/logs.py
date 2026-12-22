@@ -23,7 +23,7 @@ SUMMARY_KEYS = (
 
 
 def _redact_secrets(value: str) -> str:
-    for name in ("OPENAI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY"):
+    for name in ("OPENAI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY", "PINECONE_API_KEY"):
         secret = os.environ.get(name)
         if secret and len(secret) >= 4:
             value = value.replace(secret, "[API_KEY]")
@@ -32,9 +32,9 @@ def _redact_secrets(value: str) -> str:
 
 def _mask_value(value: Any) -> Any:
     if isinstance(value, str):
-        return _redact_secrets(mask_pii(value))
+        return _redact_secrets(mask_pii(value))[:500]
     if isinstance(value, dict):
-        return {key: _mask_value(item) for key, item in value.items()}
+        return {_mask_value(key): _mask_value(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [_mask_value(item) for item in value]
     return value

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 from threading import RLock
@@ -68,7 +71,7 @@ def _normalize_reason(reason: Any) -> str:
 class Store:
     """In-memory store with orders, products and its own tickets and refunds."""
 
-    def __init__(self, data_dir: str | Path = "data", today: str | None = None):
+    def __init__(self, data_dir: str | Path = "data", today: str | None = None, db_path: str | Path | None = None):
         self.data_dir = Path(data_dir)
         self.today = today if today else store_today()
         orders_path = self.data_dir / "orders.json"
@@ -83,9 +86,45 @@ class Store:
         }
         self._tickets: list[dict[str, Any]] = []
         self._refunds: list[dict[str, Any]] = []
-        self._next_ticket = 1
-        self._next_refund = 1
         self._refund_lock = RLock()
+        self._connection: sqlite3.Connection | None = None
+        if db_path is not None:
+            if str(db_path) != ":memory:":
+                Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+            self._connection = sqlite3.connect(db_path, check_same_thread=False)
+            self._connection.execute(
+                "CREATE TABLE IF NOT EXISTS store_records (kind TEXT NOT NULL, "
+                "record_id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(kind, record_id))"
+            )
+            self._connection.commit()
+
+    @contextmanager
+    def _write_records(self) -> Iterator[None]:
+        with self._refund_lock:
+            if self._connection is None:
+                yield
+                return
+            with self._connection:
+                self._connection.execute("BEGIN IMMEDIATE")
+                yield
+
+    def _records(self, kind: str) -> list[dict[str, Any]]:
+        if self._connection is None:
+            return self._tickets if kind == "ticket" else self._refunds
+        return [
+            json.loads(row[0]) for row in self._connection.execute(
+                "SELECT payload FROM store_records WHERE kind=? ORDER BY record_id", (kind,)
+            )
+        ]
+
+    def _save_record(self, kind: str, record_id: str, record: dict[str, Any]) -> None:
+        if self._connection is None:
+            self._records(kind).append(record)
+        else:
+            self._connection.execute(
+                "INSERT INTO store_records(kind,record_id,payload) VALUES(?,?,?)",
+                (kind, record_id, json.dumps(record)),
+            )
 
     def _find_order(self, order_id: Any) -> dict[str, Any] | None:
         normalized = normalize_order_id(order_id)
@@ -201,7 +240,7 @@ class Store:
         limit = 1 if category == "fresh" else 7
         if days > limit:
             return refuse("This item is past the refund time limit.")
-        for refund in self._refunds:
+        for refund in self._records("refund"):
             same_order = refund["order_id"].upper() == order["order_id"].upper()
             same_sku = refund["sku"].upper() == item["sku"].upper()
             if same_order and same_sku:
@@ -213,26 +252,35 @@ class Store:
             "message": f"Eligible for a refund of Rs {amount}.",
         }
 
+    def _record_refund(self, order_id: Any, sku: Any, reason: Any, amount: int) -> dict[str, Any]:
+        order = self._find_order(order_id)
+        assert order is not None
+        item = self._find_item(order, sku)
+        assert item is not None
+        refund_id = f"RF-{len(self._records('refund')) + 1:04d}"
+        self._save_record("refund", refund_id, {
+            "refund_id": refund_id, "order_id": order["order_id"], "sku": item["sku"],
+            "reason": _normalize_reason(reason), "amount": amount,
+        })
+        return {"refund_id": refund_id, "amount": amount}
+
     def issue_refund(self, order_id: Any, sku: Any, reason: Any) -> dict[str, Any]:
-        """Issue a refund after checking every rule again in code."""
-        with self._refund_lock:
+        """Issue a refund after checking every rule again in one transaction."""
+        with self._write_records():
             check = self.check_refund(order_id, sku, reason)
             if not check["eligible"]:
                 return {"ok": False, "error": check["message"]}
-            order = self._find_order(order_id)
-            item = self._find_item(order, sku)
-            refund_id = f"RF-{self._next_refund:04d}"
-            self._next_refund += 1
-            self._refunds.append(
-                {
-                    "refund_id": refund_id,
-                    "order_id": order["order_id"],
-                    "sku": item["sku"],
-                    "reason": _normalize_reason(reason),
-                    "amount": check["amount"],
-                }
-            )
-            return {"ok": True, "refund_id": refund_id, "amount": check["amount"]}
+            return {"ok": True, **self._record_refund(order_id, sku, reason, check["amount"])}
+
+    def request_customer_refund(self, order_id: str, sku: str, reason: str) -> dict[str, Any]:
+        """Apply customer refund rules and pay only up to the automatic limit."""
+        with self._write_records():
+            check = self._check_refund(order_id, sku, reason)
+            if not check["eligible"]:
+                return {"result": "refused", "message": check["message"]}
+            if check["amount"] > 1000:
+                return {"result": "review", "amount": check["amount"]}
+            return {"result": "paid", **self._record_refund(order_id, sku, reason, check["amount"])}
 
     def create_ticket(
         self,
@@ -253,24 +301,20 @@ class Store:
             normalized_order = normalize_order_id(order_id)
             if normalized_order is None or self._find_order(normalized_order) is None:
                 return {"ok": False, "error": "Order not found."}
-        ticket_id = f"T-{self._next_ticket:04d}"
-        self._next_ticket += 1
-        self._tickets.append(
-            {
-                "ticket_id": ticket_id,
-                "summary": mask_pii(summary),
-                "category": category,
-                "priority": priority,
-                "order_id": normalized_order,
-            }
-        )
+        with self._write_records():
+            ticket_id = f"T-{len(self._records('ticket')) + 1:04d}"
+            self._save_record("ticket", ticket_id, {
+                "ticket_id": ticket_id, "summary": mask_pii(summary),
+                "category": category, "priority": priority, "order_id": normalized_order,
+            })
         return {"ok": True, "ticket_id": ticket_id}
 
     def list_tickets(self) -> list[dict[str, Any]]:
         """Return a copy of this store's tickets."""
-        return [dict(ticket) for ticket in self._tickets]
+        with self._refund_lock:
+            return [dict(ticket) for ticket in self._records("ticket")]
 
     def list_refunds(self) -> list[dict[str, Any]]:
         """Return a copy of this store's refunds."""
         with self._refund_lock:
-            return [dict(refund) for refund in self._refunds]
+            return [dict(refund) for refund in self._records("refund")]

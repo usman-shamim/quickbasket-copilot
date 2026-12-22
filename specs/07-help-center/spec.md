@@ -1,7 +1,7 @@
 # Spec: Help center knowledge base
 
 - Feature: 07 Help center knowledge base (Phase 2 Feature 4)
-- Status: Checked
+- Status: Done
 
 ## 1. Goal
 Customers need accurate answers from QuickBasket's help center. Search should retrieve relevant guidance and identify its source, or clearly report that it cannot answer.

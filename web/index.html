@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QuickBasket Support</title>
+  <link rel="stylesheet" href="/assets/chat.css">
+  <script src="/assets/chat.js" type="module"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>QuickBasket Support</h1>
+      <button id="logout" type="button" hidden>Log out</button>
+    </header>
+    <form id="login">
+      <h2>Sign in</h2>
+      <label for="customer-id">Customer ID</label>
+      <input id="customer-id" name="customer_id" placeholder="C-101" required autocomplete="username">
+      <label for="last4">Last four digits of your phone number</label>
+      <input id="last4" name="last4" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off">
+      <button type="submit">Sign in</button>
+    </form>
+    <section id="chat" hidden aria-label="Support chat">
+      <p id="welcome"></p>
+      <nav aria-label="Support actions">
+        <button id="new-chat" type="button">New chat</button>
+        <button id="handover" type="button">Talk to a person</button>
+        <button id="tickets" type="button" aria-controls="ticket-panel" aria-expanded="false">My tickets</button>
+      </nav>
+      <section id="ticket-panel" hidden aria-labelledby="tickets-heading">
+        <h2 id="tickets-heading">My tickets</h2>
+        <ul id="ticket-list"></ul>
+      </section>
+      <ol id="messages" role="log" aria-label="Conversation"></ol>
+      <p id="typing" role="status" hidden>Typing…</p>
+      <form id="compose">
+        <label for="message">Message</label>
+        <textarea id="message" required maxlength="1000" rows="3"></textarea>
+        <button id="send" type="submit">Send</button>
+      </form>
+    </section>
+    <p id="error" role="alert" hidden></p>
+  </main>
+</body>
+</html>

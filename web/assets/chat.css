@@ -1,0 +1,33 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #1d2922;
+  background: #f2f6ee;
+  line-height: 1.5;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+main { width: min(100% - 2rem, 44rem); margin: 2rem auto; }
+header, nav { display: flex; gap: .75rem; flex-wrap: wrap; align-items: center; }
+header { justify-content: space-between; margin-bottom: 1rem; }
+h1 { margin: 0; color: #214b36; }
+h2 { margin: 0 0 .75rem; font-size: 1.2rem; }
+form, #ticket-panel { padding: 1rem; border: 1px solid #c1d3c4; border-radius: .75rem; background: #fff; }
+label, input, textarea { display: block; }
+label { font-weight: 600; }
+input, textarea { width: 100%; margin: .25rem 0 1rem; padding: .7rem; border: 1px solid #768d7d; border-radius: .4rem; font: inherit; }
+button { min-height: 44px; padding: .55rem .85rem; font: inherit; font-weight: 600; border: 1px solid #214b36; border-radius: .45rem; background: #214b36; color: white; }
+button:hover { background: #326449; }
+button:disabled { opacity: .65; }
+:focus-visible { outline: 3px solid #ab6600; outline-offset: 2px; }
+#messages { max-height: 50vh; overflow-y: auto; margin: 1rem 0; padding: 0; list-style: none; }
+#messages li { background: #fff; border: 1px solid #c1d3c4; border-radius: .6rem; padding: .7rem 1rem; margin-bottom: .5rem; }
+#messages p { margin: .3rem 0; white-space: pre-wrap; }
+#messages small { display: block; color: #385e48; }
+#ticket-panel { margin-top: 1rem; }
+#error { padding: .75rem; color: #792718; background: #fee9e1; border-radius: .4rem; }
+p, li { overflow-wrap: anywhere; }
+@media (max-width: 30rem) {
+  main { width: calc(100% - 1rem); margin: .75rem auto; }
+  h1 { font-size: 1.45rem; }
+}

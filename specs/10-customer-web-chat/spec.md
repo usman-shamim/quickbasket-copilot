@@ -1,7 +1,7 @@
 # Spec: Customer web chat
 
 - Feature: 10 Customer web chat (Phase 2 Feature 7)
-- Status: Checked
+- Status: Done
 
 ## 1. Goal
 Customers need a phone-friendly website where they can log in, chat with QuickBasket support, view citations and follow tickets.

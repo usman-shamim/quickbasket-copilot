@@ -11,10 +11,12 @@ from typing import Any, Callable
 from langgraph.types import Command
 
 from copilot.agent import build_agent
-from copilot.config import get_model
+from copilot.config import _env, get_model, get_pinecone_index
+from copilot.knowledge import build_index
 from copilot.logs import summarize_logs
 from copilot.store import Store
 from copilot.triage import triage_message
+from copilot.tickets import TicketDesk, approve_refund_ticket, reject_refund_ticket
 
 DEFAULT_LOG_PATH = "logs/copilot.jsonl"
 
@@ -245,21 +247,71 @@ def command_triage(message: str, model=None):
     return result
 
 
+def run_staff(argv: list[str], db_path: str | None = None) -> int:
+    """Run staff ticket commands against the persistent SQLite desk."""
+    parser = argparse.ArgumentParser(prog="copilot.cli staff")
+    sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("tickets")
+    ticket = sub.add_parser("ticket")
+    ticket.add_argument("ticket_id")
+    reply = sub.add_parser("reply")
+    reply.add_argument("ticket_id")
+    reply.add_argument("message")
+    status = sub.add_parser("status")
+    status.add_argument("ticket_id")
+    status.add_argument("status")
+    approve = sub.add_parser("approve")
+    approve.add_argument("ticket_id")
+    reject = sub.add_parser("reject")
+    reject.add_argument("ticket_id")
+    reject.add_argument("reason")
+    args = parser.parse_args(argv)
+    db_path = db_path or _env().get("DB_PATH", "db/quickbasket.db")
+    desk = TicketDesk(db_path, log_path=DEFAULT_LOG_PATH)
+    if args.action == "tickets":
+        for item in desk.open_tickets():
+            print(f"{item['ticket_id']} [{item['priority']}] {item['status']} {item['summary']}")
+        return 0
+    if args.action == "ticket":
+        item = desk.get(args.ticket_id)
+        print(json.dumps(item, ensure_ascii=False, indent=2))
+        return 0 if item else 1
+    if args.action == "reply":
+        result = desk.reply(args.ticket_id, args.message)
+    elif args.action == "status":
+        result = desk.set_status(args.ticket_id, args.status)
+    elif args.action == "approve":
+        result = approve_refund_ticket(desk, Store(db_path=db_path), args.ticket_id)
+    else:
+        result = reject_refund_ticket(desk, args.ticket_id, args.reason)
+    print(json.dumps(result, ensure_ascii=False))
+    return 0 if result.get("ok") else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="copilot.cli")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("chat", help="staff terminal chat")
+    sub.add_parser("rebuild-index", help="refresh the Pinecone help documents")
     logs_parser = sub.add_parser("logs", help="show the summary or recent log lines")
     logs_parser.add_argument("--last", type=int, default=None)
     triage_parser = sub.add_parser("triage", help="classify one customer message")
     triage_parser.add_argument("message")
+    staff_parser = sub.add_parser("staff", help="manage customer tickets")
+    staff_parser.add_argument("staff_args", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     if args.command == "chat":
         run_chat()
+    elif args.command == "rebuild-index":
+        with get_pinecone_index() as index:
+            totals = build_index(index)
+        print(f"Indexed {totals['pages']} pages, {totals['chunks']} chunks.")
     elif args.command == "logs":
         command_logs(args.last)
     elif args.command == "triage":
         command_triage(args.message)
+    elif args.command == "staff":
+        return run_staff(args.staff_args)
     return 0
 
 

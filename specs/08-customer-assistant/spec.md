@@ -1,7 +1,7 @@
 # Spec: Customer assistant and backend
 
 - Feature: 08 Customer assistant and backend (Phase 2 Feature 5)
-- Status: Checked
+- Status: Done
 
 ## 1. Goal
 Let customers safely ask about help topics, their own orders, products, refunds and tickets through an authenticated website backend.

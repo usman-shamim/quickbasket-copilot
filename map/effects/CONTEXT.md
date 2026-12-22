@@ -20,6 +20,12 @@ checks it can affect. This is a catalog, not a copied dependency graph.
 - **Model settings or provider:** open [Model settings](../objects/runtime/settings.md)
   and [Project toolchain](../objects/reference-and-quality/project-toolchain.md).
   Check setup tests and the configured-model check.
+- **Pinecone credentials or index selection:** open [Model settings](../objects/runtime/settings.md).
+  Check `tests/test_pinecone_config.py` and the Pinecone connection command when credentials are available.
+- **Help page loading, chunk boundaries, or source labels:** open [Help pages](../objects/runtime/help-pages.md).
+  Check `tests/test_knowledge.py` and the help center spec.
+- **Customer login, chat, or ticket status:** open [Customer web chat and API](../objects/interfaces/customer-web.md)
+  and [Customer tickets](../objects/runtime/customer-tickets.md). Check the customer API, agent, and ticket tests.
 - **Log fields, privacy, or counters:** open [Logs](../objects/runtime/logs.md)
   and [Guardrails](../objects/runtime/guardrails.md). Check `tests/test_logs.py`
   and API summary tests.
