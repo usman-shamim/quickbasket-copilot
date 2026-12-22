@@ -163,7 +163,7 @@ def _safe_text(text: str) -> str:
 def open_customer_ticket(
     model: Any, desk: TicketDesk, customers: dict[str, dict[str, Any]],
     customer_id: str, reason: str, message: str, *, order_id: str | None = None,
-    refund: dict[str, Any] | None = None,
+    refund: dict[str, Any] | None = None, thread_id: str | None = None,
 ) -> dict[str, Any]:
     """Classify a customer handover and save only owned order references."""
     summary = " ".join(_safe_text(message).split())[:200] or "Customer needs help."
@@ -189,7 +189,7 @@ def open_customer_ticket(
     return desk.create(
         customer_id, reason, summary, category=category, priority=priority,
         order_id=order_id, chat_summary=_safe_text(message), refund=refund,
-        language=language, needs_human=needs_human,
+        language=language, needs_human=needs_human, thread_id=thread_id,
     )
 
 
@@ -216,6 +216,7 @@ def _customer_tools(
             ticket = open_customer_ticket(
                 model, desk, customers, runtime.context.customer_id,
                 "tool_error", "Help center search failed.",
+                thread_id=runtime.execution_info.thread_id,
             )
             return encode({**result, "found": False, "results": [], **ticket, "reason": "tool_error"})
         return encode({**result, "found": result["found"] and bool(hits), "results": hits})
@@ -257,6 +258,7 @@ def _customer_tools(
         ticket = open_customer_ticket(
             model, desk, customers, runtime.context.customer_id, "refund_review",
             f"Refund review for {normalized}, item {sku} ({reason}).", order_id=normalized, refund=refund,
+            thread_id=runtime.execution_info.thread_id,
         )
         if not ticket["ok"]:
             return encode({"result": "refused", "message": "The refund review could not be recorded."})
@@ -272,6 +274,7 @@ def _customer_tools(
         result = open_customer_ticket(
             model, desk, customers, runtime.context.customer_id, reason,
             summary, order_id=owned(runtime, order_id) if order_id else None,
+            thread_id=runtime.execution_info.thread_id,
         )
         return encode({**result, "reason": reason})
 
@@ -323,6 +326,7 @@ class _CustomerGuard(AgentMiddleware):
             ticket = open_customer_ticket(
                 self.model, self.desk, self.customers, request.runtime.context.customer_id,
                 "tool_error", f"Customer tool failed: {request.tool_call['name']}",
+                thread_id=request.runtime.execution_info.thread_id,
             )
             result = ToolMessage(
                 content=json.dumps({**ticket, "reason": "tool_error"}),
@@ -393,10 +397,10 @@ def _boundary_help_evidence(agent: Any, message: str) -> tuple[list[tuple[str, s
     return evidence, None if result.get("found") and evidence else _NO_HELP
 
 
-def _boundary_ticket(agent: Any, customer_id: str, reason: str, message: str) -> dict[str, str] | None:
+def _boundary_ticket(agent: Any, customer_id: str, reason: str, message: str, thread_id: str) -> dict[str, str] | None:
     created = open_customer_ticket(
         agent._customer_model, agent._customer_desk, agent._customer_customers,
-        customer_id, reason, message,
+        customer_id, reason, message, thread_id=thread_id,
     )
     if created.get("ok"):
         return {"ticket_id": created["ticket_id"], "status": created["status"]}
@@ -438,7 +442,11 @@ def _policy_turn(
             if _wants_ticket(message):
                 reason = "not_found"
     if reason:
-        ticket = _boundary_ticket(agent, customer_id, reason, "Help center search failed." if reason == "tool_error" else message)
+        ticket = _boundary_ticket(
+            agent, customer_id, reason,
+            "Help center search failed." if reason == "tool_error" else message,
+            fields["thread_id"],
+        )
         if ticket:
             log_event(agent._customer_log_path, "escalated", reason=reason, ticket_id=ticket["ticket_id"], **fields)
             reply = ("Sorry, QuickBasket couldn't complete that request." if reason == "tool_error"
@@ -508,6 +516,7 @@ def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[
                 getattr(agent, "_customer_model", None), desk,
                 getattr(agent, "_customer_customers", {}), customer_id,
                 "tool_error", "Help center search failed.",
+                thread_id=config["configurable"]["thread_id"],
             )
             if created.get("ok"):
                 ticket = {"ticket_id": created["ticket_id"], "status": created["status"]}
@@ -525,6 +534,7 @@ def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[
                         getattr(agent, "_customer_model", None), desk,
                         getattr(agent, "_customer_customers", {}), customer_id,
                         "not_found", message,
+                        thread_id=config["configurable"]["thread_id"],
                     )
                     if created.get("ok"):
                         ticket = {"ticket_id": created["ticket_id"], "status": created["status"]}

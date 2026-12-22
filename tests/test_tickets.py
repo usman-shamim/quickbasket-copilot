@@ -24,6 +24,36 @@ def test_T1_tickets_survive_restart(tmp_path):
     assert saved["needs_human"] is True
 
 
+def test_T6a_chat_ticket_events_keep_thread_correlation(tmp_path):
+    log_path = tmp_path / "tickets.jsonl"
+    desk = TicketDesk(tmp_path / "tickets.sqlite", log_path=log_path)
+    created = desk.create(
+        "C-101", "refund_review", "Review refund", order_id="QB-1001",
+        refund={"sku": "G-201", "amount": 2350, "refund_reason": "damaged"},
+        thread_id="C-101:refund-chat",
+    )
+    desk.set_status(created["ticket_id"], "in_progress")
+    paid = approve_refund_ticket(desk, Store(today="2026-12-21"), created["ticket_id"])
+
+    assert paid["ok"] is True
+    events = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+    ticket_events = [event for event in events if event["event"] in {"ticket_created", "ticket_updated", "refund_paid"}]
+    assert ticket_events
+    assert all(event["thread_id"] == "C-101:refund-chat" for event in ticket_events)
+    assert "refund-chat" in log_path.read_text(encoding="utf-8")
+
+
+def test_T6a_staff_ticket_events_have_no_chat_thread(tmp_path):
+    log_path = tmp_path / "tickets.jsonl"
+    desk = TicketDesk(log_path=log_path)
+    desk.create("C-101", "not_found", "Need help")
+
+    event = json.loads(log_path.read_text(encoding="utf-8").splitlines()[0])
+
+    assert event["event"] == "ticket_created"
+    assert "thread_id" not in event
+
+
 def test_T6a_existing_database_gets_triage_columns(tmp_path):
     import sqlite3
 

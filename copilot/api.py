@@ -360,6 +360,8 @@ def create_app(
         nonlocal desk
         if desk is None:
             desk = TicketDesk(db_path, log_path=log_path)
+        elif desk.log_path is None:
+            desk.log_path = log_path
         return desk
 
     def customer_session(authorization: str | None) -> tuple[str, str]:
@@ -454,7 +456,10 @@ def create_app(
                             model = get_model()
                         except RuntimeError:
                             pass
-                    ticket = open_customer_ticket(model, get_desk(), records, customer_id, reason, message)
+                    ticket = open_customer_ticket(
+                        model, get_desk(), records, customer_id, reason, message,
+                        thread_id=thread_id,
+                    )
                     response["reply"] = "I’ve sent this to our support team."
                     if ticket["ok"]:
                         response["ticket"] = {"ticket_id": ticket["ticket_id"], "status": ticket["status"]}
@@ -471,7 +476,10 @@ def create_app(
                 if response["reply"] == BLOCKED_REPLY:
                     blocks[thread_id] = blocks.get(thread_id, 0) + 1
                     if blocks[thread_id] == 3:
-                        ticket = open_customer_ticket(model, get_desk(), records, customer_id, "chat_flagged", "Chat blocked 3 times.")
+                        ticket = open_customer_ticket(
+                            model, get_desk(), records, customer_id, "chat_flagged", "Chat blocked 3 times.",
+                            thread_id=thread_id,
+                        )
                         if ticket["ok"]:
                             response["ticket"] = {"ticket_id": ticket["ticket_id"], "status": ticket["status"]}
                             log_event(log_path, "chat_flagged", level="WARNING", ticket_id=ticket["ticket_id"], **fields)
@@ -479,6 +487,7 @@ def create_app(
                 log_event(log_path, "error", level="ERROR", where="customer_chat", error="Customer service failed", **fields)
                 ticket = open_customer_ticket(
                     model, get_desk(), records, customer_id, "tool_error", "Customer service failed.",
+                    thread_id=thread_id,
                 )
                 response["reply"] = "Sorry, QuickBasket couldn't complete that request."
                 if ticket["ok"]:

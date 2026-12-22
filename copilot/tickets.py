@@ -65,7 +65,7 @@ class TicketDesk:
         self.connection.execute(
             """CREATE TABLE IF NOT EXISTS tickets (
                 seq INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id TEXT UNIQUE NOT NULL,
-                customer_id TEXT NOT NULL, order_id TEXT, category TEXT NOT NULL,
+                customer_id TEXT NOT NULL, thread_id TEXT, order_id TEXT, category TEXT NOT NULL,
                 priority TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL,
                 summary TEXT NOT NULL, chat_summary TEXT NOT NULL, language TEXT NOT NULL DEFAULT 'english',
                 needs_human INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
@@ -78,6 +78,8 @@ class TicketDesk:
             self.connection.execute("ALTER TABLE tickets ADD COLUMN language TEXT NOT NULL DEFAULT 'english'")
         if "needs_human" not in columns:
             self.connection.execute("ALTER TABLE tickets ADD COLUMN needs_human INTEGER NOT NULL DEFAULT 0")
+        if "thread_id" not in columns:
+            self.connection.execute("ALTER TABLE tickets ADD COLUMN thread_id TEXT")
         claim_columns = {
             row[1] for row in self.connection.execute("PRAGMA table_info(refund_claims)")
         }
@@ -124,7 +126,7 @@ class TicketDesk:
         if self.log_path:
             log_event(self.log_path, event, **fields)
 
-    def create(self, customer_id: str, reason: str, summary: str, category: str = "other", priority: str | None = None, order_id: str | None = None, chat_summary: str = "", refund: dict[str, Any] | None = None, language: str = "english", needs_human: bool = False) -> dict[str, Any]:
+    def create(self, customer_id: str, reason: str, summary: str, category: str = "other", priority: str | None = None, order_id: str | None = None, chat_summary: str = "", refund: dict[str, Any] | None = None, language: str = "english", needs_human: bool = False, thread_id: str | None = None) -> dict[str, Any]:
         if reason not in REASONS:
             return {"ok": False, "error": "Unknown ticket reason."}
         if category not in TICKET_CATEGORIES:
@@ -143,15 +145,18 @@ class TicketDesk:
         }
         with self._lock, self.connection:
             self.connection.execute("BEGIN IMMEDIATE")
-            result = self._create(customer_id, reason, cleaned, category, priority, order_id, chat_summary, refund, language, needs_human)
+            result = self._create(customer_id, reason, cleaned, category, priority, order_id, chat_summary, refund, language, needs_human, thread_id)
+        saved_thread_id = self.connection.execute(
+            "SELECT thread_id FROM tickets WHERE ticket_id=?", (result["ticket_id"],)
+        ).fetchone()[0]
         event = "ticket_updated" if result["existing"] else "ticket_created"
         self._log(event, customer_id=customer_id, ticket_id=result["ticket_id"], reason=reason,
-                  status=result["status"], priority=priority)
+                  status=result["status"], priority=priority, thread_id=saved_thread_id)
         return result
 
     def _create(self, customer_id: str, reason: str, cleaned: str, category: str, priority: str,
                 order_id: str | None, chat_summary: str, refund: dict[str, Any] | None,
-                language: str, needs_human: bool) -> dict[str, Any]:
+                language: str, needs_human: bool, thread_id: str | None) -> dict[str, Any]:
         existing_query = "SELECT * FROM tickets WHERE customer_id=? AND status NOT IN ('resolved','closed') AND "
         if order_id:
             row = self.connection.execute(existing_query + "order_id=?", (customer_id, order_id)).fetchone()
@@ -162,16 +167,16 @@ class TicketDesk:
             note = (row["internal_note"] + "\n" + cleaned).strip()
             elevated = max((row["priority"], priority), key=PRIORITY_RANK.__getitem__)
             self.connection.execute(
-                "UPDATE tickets SET internal_note=?, updated_at=?, priority=?, language=?, needs_human=? WHERE ticket_id=?",
-                (note[:5000], now, elevated, language, int(needs_human or row["needs_human"]), row["ticket_id"]),
+                "UPDATE tickets SET internal_note=?, updated_at=?, priority=?, language=?, needs_human=?, thread_id=COALESCE(thread_id, ?) WHERE ticket_id=?",
+                (note[:5000], now, elevated, language, int(needs_human or row["needs_human"]), thread_id, row["ticket_id"]),
             )
             claim_id = self._add_refund_claim(row["ticket_id"], refund, now) if refund else None
             return {"ok": True, "ticket_id": row["ticket_id"], "status": row["status"], "existing": True, **({"claim_id": claim_id} if claim_id else {})}
         seq = self.connection.execute("SELECT COALESCE(MAX(seq),0)+1 FROM tickets").fetchone()[0]
         ticket_id = f"T-{seq:04d}"
         self.connection.execute(
-            "INSERT INTO tickets(ticket_id,customer_id,order_id,category,priority,status,reason,summary,chat_summary,language,needs_human,created_at,updated_at,refund_json) VALUES(?,?,?,?,?,'open',?,?,?,?,?,?,?,?)",
-            (ticket_id, customer_id, order_id, category, priority, reason, cleaned, _mask_ticket_text(chat_summary)[:500], language, int(needs_human), now, now, json.dumps(refund) if refund else None),
+            "INSERT INTO tickets(ticket_id,customer_id,thread_id,order_id,category,priority,status,reason,summary,chat_summary,language,needs_human,created_at,updated_at,refund_json) VALUES(?,?,?,?,?,?,'open',?,?,?,?,?,?,?,?)",
+            (ticket_id, customer_id, thread_id, order_id, category, priority, reason, cleaned, _mask_ticket_text(chat_summary)[:500], language, int(needs_human), now, now, json.dumps(refund) if refund else None),
         )
         claim_id = self._add_refund_claim(ticket_id, refund, now) if refund else None
         return {"ok": True, "ticket_id": ticket_id, "status": "open", "existing": False, **({"claim_id": claim_id} if claim_id else {})}
@@ -232,7 +237,7 @@ class TicketDesk:
             ).rowcount
         if not updated:
             return {"ok": False, "error": "Ticket changed before the update."}
-        self._log("ticket_updated", ticket_id=ticket_id, status=status, customer_id=ticket["customer_id"])
+        self._log("ticket_updated", ticket_id=ticket_id, status=status, customer_id=ticket["customer_id"], thread_id=ticket.get("thread_id"))
         return {"ok": True}
 
     def reply(self, ticket_id: str, text: str) -> dict[str, Any]:
@@ -247,7 +252,7 @@ class TicketDesk:
             ).rowcount
         if not updated:
             return {"ok": False, "error": "Ticket changed before the reply."}
-        self._log("ticket_updated", ticket_id=ticket_id, status="waiting_on_customer", customer_id=ticket["customer_id"])
+        self._log("ticket_updated", ticket_id=ticket_id, status="waiting_on_customer", customer_id=ticket["customer_id"], thread_id=ticket.get("thread_id"))
         return {"ok": True}
 
     def add_note(self, ticket_id: str, text: str) -> dict[str, Any]:
@@ -322,8 +327,8 @@ def approve_refund_ticket(
     result = {**result, "claim_id": claim["claim_id"]}
     if result.get("ok"):
         status = desk.get(ticket_id)["status"]
-        desk._log("ticket_updated", ticket_id=ticket_id, status=status, customer_id=ticket["customer_id"])
-        desk._log("refund_paid", refund_id=result["refund_id"], amount=result["amount"], customer_id=ticket["customer_id"])
+        desk._log("ticket_updated", ticket_id=ticket_id, status=status, customer_id=ticket["customer_id"], thread_id=ticket.get("thread_id"))
+        desk._log("refund_paid", refund_id=result["refund_id"], amount=result["amount"], customer_id=ticket["customer_id"], thread_id=ticket.get("thread_id"))
     return result
 
 
@@ -355,5 +360,5 @@ def reject_refund_ticket(
             "UPDATE tickets SET staff_reply=?,status=?,updated_at=? WHERE ticket_id=? AND status=?",
             (_mask_ticket_text(reason)[:500], status, now, ticket_id, ticket["status"]),
         )
-    desk._log("ticket_updated", ticket_id=ticket_id, status=status, customer_id=ticket["customer_id"])
+    desk._log("ticket_updated", ticket_id=ticket_id, status=status, customer_id=ticket["customer_id"], thread_id=ticket.get("thread_id"))
     return {"ok": True, "claim_id": claim["claim_id"]}
