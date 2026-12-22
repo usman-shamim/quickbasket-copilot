@@ -44,13 +44,22 @@ _QUESTION_STARTS = (
 _POLICY_STOPWORDS = {"what", "when", "where", "which", "your", "you", "are", "does", "this", "that", "from", "with", "have", "can", "could", "do", "is", "the"}
 _GENERIC_HELP_TERMS = {"polic", "deliv", "area", "areas", "fee", "fees", "pay", "payme", "suppo", "hour", "acce", "avai"}
 _URDU_SCRIPT = re.compile(r"[\u0600-\u06ff]")
+_DELIVERY_ISSUE_WORDS = (
+    "late", "delayed", "missing", "not arrived", "hasn't arrived", "has not arrived",
+    "didn't arrive", "did not arrive", "not here", "not received", "haven't received",
+    "have not received", "where is",
+)
 
 
 def _needs_help_search(message: str) -> bool:
     normalized = " ".join(message.casefold().split())
     if _URDU_SCRIPT.search(message):
         return True
-    if "my delivery" in normalized and not normalized.startswith(("what if ", "what happens if ", "if ")):
+    if (
+        "my delivery" in normalized
+        and any(term in normalized for term in _DELIVERY_ISSUE_WORDS)
+        and not normalized.startswith(("what if ", "what happens if ", "if "))
+    ):
         return False
     if "order" in normalized and "policy" not in normalized:
         return False

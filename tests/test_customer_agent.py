@@ -58,6 +58,32 @@ def test_A5_customer_delivery_complaint_uses_order_tools(tmp_path: Path) -> None
     assert any(item.name == "get_my_orders" for item in model.recorded_tools[0])
 
 
+def test_A5_possessive_delivery_policy_uses_help_search(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=["The delivery fee is free."])
+    search = Mock()
+    search.search.return_value = {"found": False, "results": [], "error": None}
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "My delivery is free?")
+
+    assert result["reply"] == "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
+    search.search.assert_called_once_with("My delivery is free?")
+    assert model.recorded_messages == []
+
+
+def test_A5_hypothetical_delivery_policy_uses_help_search(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=["The delivery may be late."])
+    search = Mock()
+    search.search.return_value = {"found": False, "results": [], "error": None}
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "What if my delivery is late?")
+
+    assert result["reply"] == "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
+    search.search.assert_called_once_with("What if my delivery is late?")
+    assert model.recorded_messages == []
+
+
 def test_A5_unrecognized_policy_question_fails_closed(tmp_path: Path) -> None:
     model = FakeChatModel(responses=["Yes, JazzCash is accepted."])
     search = Mock()
