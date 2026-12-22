@@ -57,3 +57,15 @@ def test_A8_G15_chat_uses_session_and_limits_turns(tmp_path):
     assert "C-101:one" in logs
     assert "C-999" not in logs
     assert session["token"] not in logs
+
+
+def test_W8_customer_web_is_served_by_customer_app(tmp_path):
+    client = TestClient(create_app(customers={}, log_path=str(tmp_path / "log.jsonl")))
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert client.get("/assets/chat.js").status_code == 200
+    assert client.get("/assets/chat.css").status_code == 200
+    assert client.post("/approve", json={}).status_code == 404
