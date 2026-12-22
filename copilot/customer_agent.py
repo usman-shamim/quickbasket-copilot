@@ -50,6 +50,8 @@ def _needs_help_search(message: str) -> bool:
     normalized = " ".join(message.casefold().split())
     if _URDU_SCRIPT.search(message):
         return True
+    if "my delivery" in normalized and not normalized.startswith(("what if ", "what happens if ", "if ")):
+        return False
     if "order" in normalized and "policy" not in normalized:
         return False
     if "refund" in normalized and "policy" not in normalized and not normalized.startswith(_QUESTION_STARTS):

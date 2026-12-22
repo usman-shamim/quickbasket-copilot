@@ -41,6 +41,23 @@ def test_A5_A6_search_sources_are_scoped_to_current_chat_turn(tmp_path: Path) ->
     search.search.assert_called_once_with("When do you deliver?")
 
 
+def test_A5_customer_delivery_complaint_uses_order_tools(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=[
+        {"tool_calls": [{"name": "get_my_orders", "args": {}}]},
+        "Your order is delivered.",
+    ])
+    search = Mock()
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {
+        "C-101": {"order_ids": ["QB-1001"]},
+    }, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "My delivery is late")
+
+    assert result["reply"] == "Your order is delivered."
+    assert search.search.call_count == 0
+    assert any(item.name == "get_my_orders" for item in model.recorded_tools[0])
+
+
 def test_A5_unrecognized_policy_question_fails_closed(tmp_path: Path) -> None:
     model = FakeChatModel(responses=["Yes, JazzCash is accepted."])
     search = Mock()
