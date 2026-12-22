@@ -49,10 +49,28 @@ _DELIVERY_ISSUE_WORDS = (
     "didn't arrive", "did not arrive", "not here", "not received", "haven't received",
     "have not received", "where is",
 )
+_ORDER_REQUEST_CONTEXT = (
+    "my order", "my delivery", "mera order", "meri delivery", "mera parcel",
+    "میرا آرڈر", "میری ڈیلیوری", "میرا پارسل", "آرڈر", "ڈیلیوری",
+)
+_ORDER_OPERATION_TERMS = _DELIVERY_ISSUE_WORDS + (
+    "status", "track", "check", "where", "kahan", "kidhar", "nahi aya", "nahi aaya",
+    "nahi mila", "der se", "abhi tak", "کہاں", "نہیں آیا", "نہیں ملا", "تاخیر",
+    "دیر", "چیک", "ٹریک", "حالت", "اسٹیٹس", "ریفنڈ", "واپس",
+)
+_ORDER_ID = re.compile(r"\b[qQ][bB][ -]?\d{4}\b")
+
+
+def _is_customer_order_request(normalized: str, message: str) -> bool:
+    has_context = bool(_ORDER_ID.search(message)) or any(term in normalized for term in _ORDER_REQUEST_CONTEXT)
+    hypothetical = normalized.startswith(("what if ", "what happens if ", "if ", "agar ", "اگر "))
+    return has_context and not hypothetical and any(term in normalized for term in _ORDER_OPERATION_TERMS)
 
 
 def _needs_help_search(message: str) -> bool:
     normalized = " ".join(message.casefold().split())
+    if _is_customer_order_request(normalized, message):
+        return False
     if _URDU_SCRIPT.search(message):
         return True
     if (

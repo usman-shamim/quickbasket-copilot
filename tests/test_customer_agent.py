@@ -58,6 +58,40 @@ def test_A5_customer_delivery_complaint_uses_order_tools(tmp_path: Path) -> None
     assert any(item.name == "get_my_orders" for item in model.recorded_tools[0])
 
 
+def test_A5_urdu_order_complaint_uses_order_tools(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=[
+        {"tool_calls": [{"name": "get_order", "args": {"order_id": "QB-1001"}}]},
+        "Your order is delivered.",
+    ])
+    search = Mock()
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {
+        "C-101": {"order_ids": ["QB-1001"]},
+    }, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "میرا آرڈر QB-1001 ابھی تک نہیں آیا")
+
+    assert result["reply"] == "Your order is delivered."
+    assert search.search.call_count == 0
+    assert any(item.name == "get_order" for item in model.recorded_tools[0])
+
+
+def test_A5_roman_urdu_order_lookup_uses_order_tools(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=[
+        {"tool_calls": [{"name": "get_order", "args": {"order_id": "QB-1001"}}]},
+        "Your order is delivered.",
+    ])
+    search = Mock()
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {
+        "C-101": {"order_ids": ["QB-1001"]},
+    }, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "Mera order QB-1001 kahan hai")
+
+    assert result["reply"] == "Your order is delivered."
+    assert search.search.call_count == 0
+    assert any(item.name == "get_order" for item in model.recorded_tools[0])
+
+
 def test_A5_possessive_delivery_policy_uses_help_search(tmp_path: Path) -> None:
     model = FakeChatModel(responses=["The delivery fee is free."])
     search = Mock()
