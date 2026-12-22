@@ -1,0 +1,59 @@
+from fastapi.testclient import TestClient
+
+from copilot.api import create_app
+from copilot.store import Store
+from copilot.tickets import TicketDesk
+from tests.fakes import FakeChatModel
+
+
+def test_A1_wrong_customer_and_wrong_digits_same_response(tmp_path):
+    customers = {"C-101": {"customer_id": "C-101", "phone": "0300-1234567", "name": "Ayesha"}}
+    app = create_app(customers=customers, log_path=str(tmp_path / "log.jsonl"))
+    client = TestClient(app)
+
+    wrong_id = client.post("/api/login", json={"customer_id": "C-999", "last4": "4567"})
+    wrong_digits = client.post("/api/login", json={"customer_id": "C-101", "last4": "0000"})
+
+    assert wrong_id.status_code == wrong_digits.status_code == 401
+    assert wrong_id.json() == wrong_digits.json()
+
+
+def test_A2_customer_token_required_and_logout_revokes(tmp_path):
+    customers = {"C-101": {"customer_id": "C-101", "phone": "0300-1234567", "name": "Ayesha"}}
+    client = TestClient(create_app(customers=customers, log_path=str(tmp_path / "log.jsonl")))
+
+    assert client.get("/api/tickets").status_code == 401
+    login = client.post("/api/login", json={"customer_id": "C-101", "last4": "4567"})
+    token = login.json()["token"]
+    assert len(token) >= 32
+    assert client.post("/api/logout", headers={"Authorization": f"Bearer {token}"}).json() == {"ok": True}
+    assert client.get("/api/tickets", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+
+
+def test_G16_access_is_locked_after_five_wrong_logins(tmp_path):
+    customers = {"C-101": {"phone": "0300-1234567"}}
+    client = TestClient(create_app(customers=customers, log_path=str(tmp_path / "log.jsonl")))
+    for _ in range(5):
+        assert client.post("/api/login", json={"customer_id": "C-101", "last4": "0000"}).status_code == 401
+    assert client.post("/api/login", json={"customer_id": "C-101", "last4": "4567"}).status_code == 429
+
+
+def test_A8_G15_chat_uses_session_and_limits_turns(tmp_path):
+    customers = {"C-101": {"phone": "0300-1234567"}}
+    model = FakeChatModel(responses=["Hello from QuickBasket."])
+    client = TestClient(create_app(model=model, store=Store(), desk=TicketDesk(), customers=customers,
+                                   max_messages=1, log_path=str(tmp_path / "log.jsonl")))
+    request = {"chat_id": "one", "message": "Hello", "customer_id": "C-999"}
+    assert client.post("/api/chat", json=request).status_code == 401
+    session = client.post("/api/login", json={"customer_id": "C-101", "last4": "4567"}).json()
+    headers = {"Authorization": f"Bearer {session['token']}"}
+
+    response = client.post("/api/chat", json=request, headers=headers)
+
+    assert response.json() == {"chat_id": "one", "reply": "Hello from QuickBasket.", "sources": [], "ticket": None}
+    assert client.post("/api/chat", json=request, headers=headers).status_code == 429
+    assert client.post("/approve", json={}, headers=headers).status_code == 404
+    logs = (tmp_path / "log.jsonl").read_text()
+    assert "C-101:one" in logs
+    assert "C-999" not in logs
+    assert session["token"] not in logs
