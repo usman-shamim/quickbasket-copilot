@@ -49,7 +49,7 @@ GET endpoints return:
 | `GET /pending_approvals` | — | list of pending approval details for the staff panel | B7 |
 
 Implementation notes:
-- Module-level `app = create_app()` for `uvicorn copilot.api:app`, with no model/store created until the first request. `create_app` accepts a fake model and a temp store/log path for tests; `get_model()` is only looked up lazily from `copilot.api` so tests/monkeypatch can control it.
+- Module-level `app = create_staff_app()` keeps `uvicorn copilot.api:app` as the Phase 1 staff backend. The Phase 2 customer backend starts with `uvicorn copilot.api:create_app --factory`; `create_app` accepts fake services and temp paths for tests.
 - `_Workspace` holds `model`, `store`, `log_path`, `agent`, `pending` dict keyed by `thread_id`, and a `threading.Lock` around agent invokes. No module-level mutable data.
 - Pending approval extraction: read `result["__interrupt__"]` action requests, match them to the last AI message's `tool_calls` by name and args to keep the `tool_call_id`, compute amount with `store.check_refund(order_id, sku, reason)` (fallback 0 on error), and store them in `workspace.pending[thread_id]`.
 - On approve: build decisions list; for approve decisions set resume config `approval_reasons` mapping each pending `tool_call_id` to the request reason (the agent logs this in `approval`); for reject decisions pass `{"type": "reject", "message": reason}` (the agent parses the reason from the rejection message). Then `agent.invoke(Command(resume={"decisions": decisions}), config=...)`.
@@ -59,7 +59,7 @@ Implementation notes:
 - Add packages: `fastapi`, `uvicorn` runtime; `httpx` dev for TestClient.
 
 ## 5. Screens
-No browser screen in this bonus; run with `uv run uvicorn copilot.api:app --reload` and call endpoints with `curl` or the FastAPI docs at `/docs`.
+No browser screen in this bonus; run the staff backend with `uv run uvicorn copilot.api:app --reload` and the Phase 2 customer backend with `uv run uvicorn copilot.api:create_app --factory --reload`.
 
 ## 6. Test plan
 | Test name | Checks criterion | Test file |

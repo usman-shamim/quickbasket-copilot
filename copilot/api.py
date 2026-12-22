@@ -477,7 +477,13 @@ def create_app(
                             log_event(log_path, "chat_flagged", level="WARNING", ticket_id=ticket["ticket_id"], **fields)
             except Exception:
                 log_event(log_path, "error", level="ERROR", where="customer_chat", error="Customer service failed", **fields)
-                response["reply"] = "Sorry, QuickBasket couldn't complete that request. Would you like me to create a ticket?"
+                ticket = open_customer_ticket(
+                    model, get_desk(), records, customer_id, "tool_error", "Customer service failed.",
+                )
+                response["reply"] = "Sorry, QuickBasket couldn't complete that request."
+                if ticket["ok"]:
+                    response["ticket"] = {"ticket_id": ticket["ticket_id"], "status": ticket["status"]}
+                    log_event(log_path, "escalated", reason="tool_error", ticket_id=ticket["ticket_id"], **fields)
             if ticket_data := response["ticket"]:
                 response["reply"] += (f" Ticket {ticket_data['ticket_id']} ({ticket_data['status']})."
                                       " Our team replies within 24 hours.")

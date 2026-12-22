@@ -59,6 +59,21 @@ def test_A8_G15_chat_uses_session_and_limits_turns(tmp_path):
     assert session["token"] not in logs
 
 
+def test_A11_outer_customer_failure_creates_tool_error_ticket(tmp_path):
+    customers = {"C-101": {"phone": "0300-1234567"}}
+    desk = TicketDesk()
+    client = TestClient(create_app(model=FakeChatModel(), store=Store(), desk=desk, customers=customers,
+                                   log_path=str(tmp_path / "log.jsonl")))
+    session = client.post("/api/login", json={"customer_id": "C-101", "last4": "4567"}).json()
+
+    response = client.post("/api/chat", headers={"Authorization": f"Bearer {session['token']}"},
+                           json={"chat_id": "failure", "message": "Hello"})
+
+    assert response.status_code == 200
+    assert response.json()["ticket"] is not None
+    assert desk.get(response.json()["ticket"]["ticket_id"])["reason"] == "tool_error"
+
+
 def test_W8_customer_web_is_served_by_customer_app(tmp_path):
     client = TestClient(create_app(customers={}, log_path=str(tmp_path / "log.jsonl")))
 

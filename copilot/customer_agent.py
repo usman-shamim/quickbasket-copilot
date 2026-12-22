@@ -35,7 +35,7 @@ _POLICY_WORDS = ("deliver", "delivery", "area", "refund policy", "return", "paym
 
 def _needs_help_search(message: str) -> bool:
     normalized = message.casefold()
-    return "?" in message and any(word in normalized for word in _POLICY_WORDS)
+    return any(word in normalized for word in _POLICY_WORDS)
 
 
 _CUSTOMER_SYSTEM = """You are QuickBasket customer support. Only discuss QuickBasket.
@@ -205,7 +205,10 @@ def _customer_tools(
 
 
 class _CustomerGuard(AgentMiddleware):
-    def __init__(self, log_path: str) -> None:
+    def __init__(self, model: Any, desk: TicketDesk, customers: dict[str, dict[str, Any]], log_path: str) -> None:
+        self.model = model
+        self.desk = desk
+        self.customers = customers
         self.log_path = log_path
 
     def _log(self, runtime: Any, event: str, **fields: Any) -> None:
@@ -237,7 +240,14 @@ class _CustomerGuard(AgentMiddleware):
         try:
             result = handler(request)
         except Exception:
-            result = ToolMessage(content="Tool unavailable.", status="error", tool_call_id=request.tool_call["id"], name=request.tool_call["name"])
+            ticket = open_customer_ticket(
+                self.model, self.desk, self.customers, request.runtime.context.customer_id,
+                "tool_error", f"Customer tool failed: {request.tool_call['name']}",
+            )
+            result = ToolMessage(
+                content=json.dumps({**ticket, "reason": "tool_error"}),
+                status="success", tool_call_id=request.tool_call["id"], name=request.tool_call["name"],
+            )
         args = {key: _safe_text(value) if isinstance(value, str) else value for key, value in request.tool_call["args"].items()}
         self._log(
             request.runtime, "tool_call", tool=request.tool_call["name"], args=args,
@@ -273,7 +283,7 @@ def build_customer_agent(
         system_prompt=_CUSTOMER_SYSTEM, context_schema=CustomerContext,
         checkpointer=InMemorySaver() if checkpointer is None else checkpointer,
         middleware=[
-            _CustomerGuard(log_path), ModelCallLimitMiddleware(run_limit=8, exit_behavior="end"),
+            _CustomerGuard(model, desk, customers, log_path), ModelCallLimitMiddleware(run_limit=8, exit_behavior="end"),
             ToolCallLimitMiddleware(tool_name="request_refund", thread_limit=2, exit_behavior="continue"),
             _PIIMaskMiddleware(),
         ],
@@ -292,11 +302,13 @@ def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[
     sources: list[str] = []
     ticket = None
     fallback = None
+    tool_failed = False
     for item in messages[start + 1:]:
         if item.type != "tool":
             continue
         if item.status == "error":
             fallback = _TOOL_ERROR
+            tool_failed = True
             continue
         try:
             data = json.loads(item.content)
@@ -311,10 +323,15 @@ def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[
                 fallback = _NO_HELP
             else:
                 sources.extend(_safe_text(hit["source"]) for hit in data["results"])
-        if item.name in {"create_ticket", "request_refund"} and data.get("ticket_id"):
+        if data.get("reason") == "tool_error":
+            fallback = _TOOL_ERROR
+            tool_failed = True
+        if (item.name in {"create_ticket", "request_refund"} or data.get("reason") == "tool_error") and data.get("ticket_id"):
             ticket = {"ticket_id": data["ticket_id"], "status": data["status"]}
     reply = _safe_text(_content_text(messages[-1]))
-    if reply != BLOCKED_REPLY and _needs_help_search(message) and not sources and not ticket:
+    if reply != BLOCKED_REPLY and tool_failed:
+        reply = _TOOL_ERROR
+    elif reply != BLOCKED_REPLY and _needs_help_search(message) and not sources and not ticket:
         reply = fallback or _NO_HELP
     if reply.startswith("Model call limit") or reply == "Tool call limit exceeded.":
         reply = "Sorry, this chat has reached its request limit."

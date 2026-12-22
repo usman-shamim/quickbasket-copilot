@@ -55,6 +55,34 @@ def test_A5_policy_question_without_search_fails_closed(tmp_path: Path) -> None:
     assert result["sources"] == []
 
 
+def test_A5_unpunctuated_policy_question_fails_closed(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=["We deliver everywhere."])
+    search = Mock()
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "What are your delivery areas")
+
+    assert result["reply"] == "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
+    assert result["sources"] == []
+
+
+def test_A11_tool_failure_creates_tool_error_ticket(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=[
+        {"tool_calls": [{"name": "search_help", "args": {"query": "delivery areas"}}]},
+        "The search failed.",
+    ])
+    search = Mock()
+    search.search.side_effect = RuntimeError("backend detail")
+    desk = TicketDesk()
+    agent = build_customer_agent(model, Store(), desk, search, {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "What are your delivery areas")
+
+    assert result["reply"].startswith("Sorry, QuickBasket couldn't complete that request.")
+    assert result["ticket"] is not None
+    assert desk.get(result["ticket"]["ticket_id"])["reason"] == "tool_error"
+
+
 def test_A5_policy_question_with_empty_search_fails_closed(tmp_path: Path) -> None:
     model = FakeChatModel(responses=[
         {"tool_calls": [{"name": "search_help", "args": {"query": "Do you deliver to Lahore?"}}]},

@@ -16,7 +16,7 @@ QuickBasket Support Copilot is an AI support assistant for QuickBasket, an onlin
 - Install: `uv sync`
 - Check the model and key: `uv run python -m copilot.config`
 - Run tests: `uv run pytest`
-- Run the app: `uv run python -m copilot.cli chat` (or `uv run uvicorn copilot.api:app --reload`)
+- Run the staff app: `uv run python -m copilot.cli chat` (or `uv run uvicorn copilot.api:app --reload`); run the customer app with `uv run uvicorn copilot.api:create_app --factory --reload`
 
 ## 4. How we work
 - Before each implementation task, read [map/AGENTS.md](map/AGENTS.md), then follow the relevant object, process, and change-impact links for context. Verify the map's claims against the source code.

@@ -17,7 +17,7 @@ Protect customers and QuickBasket while proving the assistant grounds answers, h
 - G15: Limit each customer to 20 messages per 10 minutes; excess receives polite 429.
 - G16: Five wrong logins for an ID in 10 minutes locks it for 10 minutes.
 - G17: At most two refund requests per chat.
-- G18: Gemini/Qdrant keys remain backend-only, absent from replies/logs.
+- G18: Pinecone API keys remain backend-only, absent from browser assets, replies, and logs. Help retrieval uses the approved `qb` Pinecone index with hosted `llama-text-embed-v2` at 1,024 dimensions.
 - E1–E3: Reach specified help retrieval, handover and attack scores and save replies/scores.
 
 ## 4. Acceptance criteria

@@ -1,6 +1,6 @@
 # Technical requirements, Phase 2: QuickBasket Customer Assistant
 
-`CLIENT-BRIEF-PHASE-2.md` defines what to build. This file defines the executable contracts for setup, settings, APIs, logs, tests, and evaluations. Phase 1 requirements remain unchanged unless this file explicitly extends them.
+`CLIENT-BRIEF-PHASE-2.md` defines what to build. This file defines the executable contracts for setup, settings, APIs, logs, tests, and evaluations. Phase 1 requirements remain unchanged unless this file explicitly extends them. The supplied brief's historical Qdrant/Gemini passages are superseded by the approved Pinecone/Llama decision below; the brief itself remains unchanged.
 
 ## 1. Setup
 
@@ -45,7 +45,7 @@ Phase 1 settings (`MODEL`, `OPENAI_API_KEY`, `STORE_TODAY`, and `REQUESTS_PER_MI
 |---|---|
 | Check Pinecone | `uv run python -m copilot.config pinecone` |
 | Rebuild the help index | `uv run python -m copilot.cli rebuild-index` |
-| Start the backend | `uv run uvicorn copilot.api:app --reload` |
+| Start the customer backend | `uv run uvicorn copilot.api:create_app --factory --reload` |
 | Staff ticket commands | `uv run python -m copilot.cli staff tickets` and related `staff ticket/reply/status/approve/reject` commands |
 | Phase 2 evals | `uv run python -m evals.run_phase2` |
 
@@ -82,7 +82,7 @@ Phase 1 settings (`MODEL`, `OPENAI_API_KEY`, `STORE_TODAY`, and `REQUESTS_PER_MI
 
 ### `copilot/api.py`
 
-`create_app(model=None, store=None, desk=None, search=None, customers=None, log_path="logs/copilot.jsonl", frontend_origin=None, max_messages=None)` returns the FastAPI customer app with `/api/health`, `/api/login`, `/api/logout`, `/api/chat`, and `/api/tickets`. Authentication, ownership, rate limits, CORS, masking, and staff-only refund actions remain enforced.
+`create_app(model=None, store=None, desk=None, search=None, customers=None, log_path="logs/copilot.jsonl", frontend_origin=None, max_messages=None)` returns the FastAPI customer app with `/api/health`, `/api/login`, `/api/logout`, `/api/chat`, and `/api/tickets`. Start it with `uv run uvicorn copilot.api:create_app --factory --reload`. The module-level `copilot.api:app` remains the Phase 1 staff app. Authentication, ownership, rate limits, CORS, masking, and staff-only refund actions remain enforced.
 
 ## 5. Logs and guardrails
 
