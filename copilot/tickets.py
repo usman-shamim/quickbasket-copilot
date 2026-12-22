@@ -138,6 +138,9 @@ class TicketDesk:
         priority = priority if priority in PRIORITY_RANK else REASONS[reason]
         if PRIORITY_RANK[REASONS[reason]] > PRIORITY_RANK[priority]:
             priority = REASONS[reason]
+        needs_human = needs_human or reason in {
+            "asked_for_human", "safety", "legal", "refund_review", "chat_flagged", "not_found", "tool_error",
+        }
         with self._lock, self.connection:
             self.connection.execute("BEGIN IMMEDIATE")
             result = self._create(customer_id, reason, cleaned, category, priority, order_id, chat_summary, refund, language, needs_human)
@@ -175,7 +178,9 @@ class TicketDesk:
 
     def _add_refund_claim(self, ticket_id: str, refund: dict[str, Any], now: str) -> int:
         self.connection.execute(
-            "UPDATE tickets SET reason='refund_review', category='refund', refund_json=COALESCE(refund_json, ?) WHERE ticket_id=?",
+            "UPDATE tickets SET reason='refund_review', category='refund', "
+            "priority=CASE WHEN priority IN ('low','normal') THEN 'high' ELSE priority END, "
+            "refund_json=COALESCE(refund_json, ?) WHERE ticket_id=?",
             (json.dumps(refund), ticket_id),
         )
         self.connection.execute(

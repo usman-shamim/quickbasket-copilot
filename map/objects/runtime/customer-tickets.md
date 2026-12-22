@@ -19,8 +19,8 @@ The browser receives a customer-specific projection while staff use the CLI to r
 
 ## Shape
 
-- `TicketDesk.create` deduplicates active tickets, retains the higher priority, and persists triage language and human-review state for repeated handovers.
-- Refund claims are individual SQLite records under one customer/order ticket, so each SKU remains actionable and is paid at most once.
+- `TicketDesk.create` deduplicates active tickets, enforces human review for escalation reasons, retains the higher priority, and persists triage language and human-review state for repeated handovers.
+- Refund claims are individual SQLite records under one customer/order ticket, so each SKU remains actionable, raises an existing ticket to at least high priority, and is paid at most once.
 - Existing SQLite ticket databases migrate missing triage and refund-claim fields with safe defaults; transactions protect updates and the store prevents paying an order item twice.
 - Staff approve or reject claims through the CLI. Approving a claim calls the store's refund checks again.
 

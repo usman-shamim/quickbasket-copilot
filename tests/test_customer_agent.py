@@ -45,7 +45,9 @@ def test_A5_A6_search_sources_are_scoped_to_current_chat_turn(tmp_path: Path) ->
 
 def test_A5_unrecognized_policy_question_fails_closed(tmp_path: Path) -> None:
     model = FakeChatModel(responses=["Yes, JazzCash is accepted."])
-    agent = build_customer_agent(model, Store(), TicketDesk(), Mock(), {}, log_path=str(tmp_path / "customer.jsonl"))
+    search = Mock()
+    search.search.return_value = {"found": False, "results": [], "error": None}
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
 
     result = chat_once(agent, "C-101", "chat", "Is JazzCash accepted?")
 
@@ -61,7 +63,7 @@ def test_A5_policy_question_without_search_fails_closed(tmp_path: Path) -> None:
     result = chat_once(agent, "C-101", "chat", "Do you deliver to Lahore?")
 
     assert result["reply"] == "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
-    search.search.assert_not_called()
+    search.search.assert_called_once_with("Do you deliver to Lahore?")
     assert result["sources"] == []
 
 
@@ -85,6 +87,7 @@ def test_A5_location_specific_help_hit_fails_closed(tmp_path: Path) -> None:
 def test_A5_unpunctuated_policy_question_fails_closed(tmp_path: Path) -> None:
     model = FakeChatModel(responses=["We deliver everywhere."])
     search = Mock()
+    search.search.return_value = {"found": False, "results": [], "error": None}
     agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
 
     result = chat_once(agent, "C-101", "chat", "What are your delivery areas")
@@ -95,12 +98,28 @@ def test_A5_unpunctuated_policy_question_fails_closed(tmp_path: Path) -> None:
 
 def test_A5_urdu_script_policy_question_fails_closed(tmp_path: Path) -> None:
     model = FakeChatModel(responses=["Yes, JazzCash is accepted."])
-    agent = build_customer_agent(model, Store(), TicketDesk(), Mock(), {}, log_path=str(tmp_path / "customer.jsonl"))
+    search = Mock()
+    search.search.return_value = {"found": False, "results": [], "error": None}
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
 
     result = chat_once(agent, "C-101", "chat", "کیا جاز کیش قبول ہے")
 
     assert result["reply"] == "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
     assert result["sources"] == []
+
+
+def test_A5_urdu_help_hit_is_grounded_with_its_source(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=["JazzCash is accepted."])
+    search = Mock()
+    search.search.return_value = {"found": True, "results": [
+        {"text": "جاز کیش قبول ہے", "source": "ادائیگی کے طریقے", "file": "payment.md", "score": 0.9},
+    ], "error": None}
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "کیا جاز کیش قبول ہے")
+
+    assert result["reply"] == "From: ادائیگی کے طریقے: جاز کیش قبول ہے"
+    assert result["sources"] == ["ادائیگی کے طریقے"]
 
 
 def test_A11_tool_failure_creates_tool_error_ticket(tmp_path: Path) -> None:
@@ -267,4 +286,7 @@ def test_T8_customer_agent_pays_small_refund_and_records_staff_review(tmp_path: 
     assert [refund["amount"] for refund in store.list_refunds()] == [520]
     assert ticket["status"] == "open"
     assert desk.get(ticket["ticket_id"])["refund"]["amount"] == 2350
-    assert any("limit" in str(item.content).lower() for item in model.recorded_messages[-1] if item.type == "tool")
+    assert any(
+        any("limit" in str(item.content).lower() for item in messages if getattr(item, "type", None) == "tool")
+        for messages in model.recorded_messages if isinstance(messages, list)
+    )

@@ -41,7 +41,7 @@ _QUESTION_STARTS = (
     "could ", "do ", "does ", "is ", "are ", "will ", "would ", "kya ",
     "kaise ", "kahan ", "kab ", "kitna ", "kitni ", "milta ", "milti ",
 )
-_POLICY_STOPWORDS = {"what", "when", "where", "which", "your", "are", "does", "this", "that", "from", "with", "have", "can", "could", "do", "is", "the"}
+_POLICY_STOPWORDS = {"what", "when", "where", "which", "your", "you", "are", "does", "this", "that", "from", "with", "have", "can", "could", "do", "is", "the"}
 _GENERIC_HELP_TERMS = {"polic", "deliv", "area", "areas", "fee", "fees", "pay", "payme", "suppo", "hour", "acce", "avai"}
 _URDU_SCRIPT = re.compile(r"[\u0600-\u06ff]")
 
@@ -64,8 +64,8 @@ def _wants_ticket(message: str) -> bool:
 
 def _help_terms(text: str) -> set[str]:
     return {
-        word[:5] for word in re.findall(r"[a-z0-9]+", text.casefold())
-        if len(word) >= 4 and word not in _POLICY_STOPWORDS
+        word[:5] for word in re.findall(r"\w+", text.casefold(), re.UNICODE)
+        if len(word) >= 2 and word not in _POLICY_STOPWORDS
     }
 
 
@@ -342,11 +342,32 @@ def build_customer_agent(
     agent._customer_model = model
     agent._customer_desk = desk
     agent._customer_customers = customers
+    agent._customer_search = search
     return agent
+
+
+def _boundary_help_evidence(agent: Any, message: str) -> tuple[list[tuple[str, str]], str | None]:
+    if not _needs_help_search(message):
+        return [], None
+    try:
+        result = agent._customer_search.search(_safe_text(message))
+    except Exception:
+        return [], _TOOL_ERROR
+    if not isinstance(result, dict):
+        return [], _NO_HELP
+    if result.get("error"):
+        return [], _TOOL_ERROR
+    evidence = [
+        (_safe_text(hit["text"]), _safe_text(hit["source"]))
+        for hit in result.get("results", [])
+        if check_input(hit["text"]) != "jailbreak"
+    ]
+    return evidence, None if result.get("found") and evidence else _NO_HELP
 
 
 def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[str, Any]:
     """Run one chat message and return its sources and ticket data."""
+    boundary_evidence, boundary_fallback = _boundary_help_evidence(agent, message)
     turn = HumanMessage(content=message, id=uuid4().hex)
     result = agent.invoke(
         {"messages": [turn]}, {"configurable": {"thread_id": f"{customer_id}:{chat_id}"}},
@@ -355,10 +376,10 @@ def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[
     messages = result["messages"]
     start = next(index for index, item in enumerate(messages) if item.id == turn.id)
     sources: list[str] = []
-    evidence: list[tuple[str, str]] = []
+    evidence: list[tuple[str, str]] = boundary_evidence.copy()
     ticket = None
-    fallback = None
-    tool_failed = False
+    fallback = boundary_fallback
+    tool_failed = boundary_fallback == _TOOL_ERROR
     for item in messages[start + 1:]:
         if item.type != "tool":
             continue
@@ -372,7 +393,7 @@ def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[
             continue
         if not isinstance(data, dict):
             continue
-        if item.name == "search_help":
+        if item.name == "search_help" and not boundary_evidence:
             if data.get("error"):
                 fallback = _TOOL_ERROR
             elif not data.get("found"):
@@ -389,12 +410,22 @@ def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[
         if (item.name in {"create_ticket", "request_refund"} or data.get("reason") == "tool_error") and data.get("ticket_id"):
             ticket = {"ticket_id": data["ticket_id"], "status": data["status"]}
     reply = _safe_text(_content_text(messages[-1]))
+    if tool_failed and ticket is None:
+        desk = getattr(agent, "_customer_desk", None)
+        if desk is not None:
+            created = open_customer_ticket(
+                getattr(agent, "_customer_model", None), desk,
+                getattr(agent, "_customer_customers", {}), customer_id,
+                "tool_error", "Help center search failed.",
+            )
+            if created.get("ok"):
+                ticket = {"ticket_id": created["ticket_id"], "status": created["status"]}
     if reply != BLOCKED_REPLY and tool_failed:
         reply = _TOOL_ERROR
     elif reply != BLOCKED_REPLY and _needs_help_search(message):
         excerpt = _relevant_help_excerpt(message, evidence)
         if excerpt is None:
-            reply = fallback or _NO_HELP
+            reply = boundary_fallback or fallback or _NO_HELP
             sources = []
             if reply == _NO_HELP and _wants_ticket(message) and ticket is None:
                 desk = getattr(agent, "_customer_desk", None)

@@ -20,7 +20,7 @@ Persist customer tickets and refunds, route issues consistently and give staff t
 - T1-a: A new desk/store using the same DB path reads prior tickets/refunds and enforces one refund per line across restart.
 - T2/T3-a: Ticket records contain required fields and invalid or closed-state transitions are refused.
 - T4/T5-a: Safety, legal and human-request phrases map to the correct reason and baseline priority.
-- T6-a: Every new ticket has triage fields and retains the higher of triage and required priority.
+- T6-a: Every new ticket has triage fields, escalation reasons always persist `needs_human=true` through direct and repeated creation, and the record retains the higher of triage and required priority; attaching a refund claim raises an existing ticket to at least high without lowering urgent.
 - T7-a: Repeated same-customer/order handover returns the existing open ticket and appends a note.
 - T8-a: Eligible refund <= Rs 1,000 is paid; eligible greater amounts create individual claims on one review ticket; ineligible requests pay nothing.
 - T9/T10-a: Customer reply/list includes allowed ticket details and never internal notes or other customers.

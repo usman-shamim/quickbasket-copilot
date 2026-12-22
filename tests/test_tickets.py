@@ -67,6 +67,14 @@ def test_T6a_handover_reason_overrides_false_triage(tmp_path):
     assert desk.get(ticket["ticket_id"])["needs_human"] is True
 
 
+def test_T6a_ticket_reason_forces_human_routing(tmp_path):
+    desk = TicketDesk(tmp_path / "tickets.sqlite")
+
+    for reason in ("asked_for_human", "safety", "legal", "refund_review", "chat_flagged", "not_found", "tool_error"):
+        ticket = desk.create("C-101", reason, f"Need help: {reason}", needs_human=False)
+        assert desk.get(ticket["ticket_id"])["needs_human"] is True
+
+
 def test_T3_status_moves_are_enforced(tmp_path):
     desk = TicketDesk(str(tmp_path / "tickets.sqlite"))
     ticket = desk.create("C-101", "not_found", "Need help")
@@ -121,6 +129,32 @@ def test_T4_ticket_priority_cannot_be_lowered(tmp_path):
     ticket = desk.create("C-101", "safety", "Product caused a shock", priority="low")
 
     assert desk.get(ticket["ticket_id"])["priority"] == "urgent"
+
+
+def test_T8_refund_claim_raises_existing_ticket_priority(tmp_path):
+    desk = TicketDesk(tmp_path / "desk.db")
+    existing = desk.create("C-101", "asked_for_human", "Please call", order_id="QB-1001")
+
+    desk.create(
+        "C-101", "refund_review", "Review item", order_id="QB-1001",
+        refund={"sku": "G-201", "amount": 2350, "refund_reason": "damaged"},
+    )
+
+    saved = desk.get(existing["ticket_id"])
+    assert saved["reason"] == "refund_review"
+    assert saved["priority"] == "high"
+
+
+def test_T8_refund_claim_preserves_urgent_priority(tmp_path):
+    desk = TicketDesk(tmp_path / "desk.db")
+    existing = desk.create("C-101", "safety", "Smoke", order_id="QB-1001")
+
+    desk.create(
+        "C-101", "refund_review", "Review item", order_id="QB-1001",
+        refund={"sku": "G-201", "amount": 2350, "refund_reason": "damaged"},
+    )
+
+    assert desk.get(existing["ticket_id"])["priority"] == "urgent"
 
 
 def test_T8_multiple_refund_claims_on_one_order_ticket_are_individual(tmp_path):
