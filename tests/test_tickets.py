@@ -1,20 +1,58 @@
 from copilot.store import Store
+from copilot.customer_agent import open_customer_ticket
 from copilot.tickets import (
     TicketDesk,
     approve_refund_ticket,
     detect_handover,
     reject_refund_ticket,
 )
+from tests.fakes import FakeChatModel
 
 
 def test_T1_tickets_survive_restart(tmp_path):
     db_path = tmp_path / "tickets.sqlite"
     desk = TicketDesk(str(db_path))
-    created = desk.create("C-101", "not_found", "Need delivery help")
+    created = desk.create("C-101", "not_found", "Need delivery help", language="roman_urdu", needs_human=True)
 
     restored = TicketDesk(str(db_path))
 
-    assert restored.get(created["ticket_id"])["customer_id"] == "C-101"
+    saved = restored.get(created["ticket_id"])
+    assert saved["customer_id"] == "C-101"
+    assert saved["language"] == "roman_urdu"
+    assert saved["needs_human"] is True
+
+
+def test_T6a_existing_database_gets_triage_columns(tmp_path):
+    import sqlite3
+
+    db_path = tmp_path / "old.sqlite"
+    connection = sqlite3.connect(db_path)
+    connection.execute("CREATE TABLE tickets (seq INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id TEXT UNIQUE NOT NULL, customer_id TEXT NOT NULL, order_id TEXT, category TEXT NOT NULL, priority TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL, summary TEXT NOT NULL, chat_summary TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, staff_reply TEXT NOT NULL DEFAULT '', internal_note TEXT NOT NULL DEFAULT '', refund_json TEXT)")
+    connection.execute("INSERT INTO tickets(ticket_id,customer_id,category,priority,status,reason,summary,chat_summary,created_at,updated_at) VALUES('T-0001','C-101','other','normal','open','not_found','Help','', 'now','now')")
+    connection.commit()
+    connection.close()
+
+    saved = TicketDesk(str(db_path)).get("T-0001")
+
+    assert saved["language"] == "english"
+    assert saved["needs_human"] is False
+
+
+def test_T6a_customer_handover_and_refund_tickets_keep_triage(tmp_path):
+    model = FakeChatModel(structured_responses=[
+        {"category": "complaint", "priority": "normal", "language": "urdu", "summary": "Need a person", "needs_human": True},
+        {"category": "refund", "priority": "high", "language": "roman_urdu", "summary": "Refund review", "needs_human": True},
+    ])
+    desk = TicketDesk(str(tmp_path / "tickets.sqlite"))
+    customers = {"C-101": {"order_ids": ["QB-1001"]}}
+
+    handover = open_customer_ticket(model, desk, customers, "C-101", "asked_for_human", "Mujhe insan se baat karni hai")
+    refund = open_customer_ticket(model, desk, customers, "C-101", "refund_review", "Refund chahiye", order_id="QB-1001", refund={"sku": "G-201", "amount": 2350, "refund_reason": "damaged"})
+
+    handover_saved = desk.get(handover["ticket_id"])
+    refund_saved = desk.get(refund["ticket_id"])
+    assert (handover_saved["language"], handover_saved["needs_human"]) == ("urdu", True)
+    assert (refund_saved["language"], refund_saved["needs_human"]) == ("roman_urdu", True)
 
 
 def test_T3_status_moves_are_enforced(tmp_path):

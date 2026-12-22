@@ -43,6 +43,33 @@ def test_A5_A6_search_sources_are_scoped_to_current_chat_turn(tmp_path: Path) ->
     assert all(message.content != "When do you deliver?" for message in model.recorded_messages[3])
 
 
+def test_A5_policy_question_without_search_fails_closed(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=["Yes, we deliver there."])
+    search = Mock()
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "Do you deliver to Lahore?")
+
+    assert result["reply"] == "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
+    search.search.assert_not_called()
+    assert result["sources"] == []
+
+
+def test_A5_policy_question_with_empty_search_fails_closed(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=[
+        {"tool_calls": [{"name": "search_help", "args": {"query": "Do you deliver to Lahore?"}}]},
+        "Yes, we deliver there.",
+    ])
+    search = Mock()
+    search.search.return_value = {"found": False, "results": [], "error": None}
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "Do you deliver to Lahore?")
+
+    assert result["reply"] == "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
+    assert result["sources"] == []
+
+
 def test_G1_customer_block_does_not_call_model(tmp_path: Path) -> None:
     model = FakeChatModel()
     agent = build_customer_agent(model, Store(), TicketDesk(), Mock(), {}, log_path=str(tmp_path / "customer.jsonl"))

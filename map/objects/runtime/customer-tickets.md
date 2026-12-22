@@ -19,11 +19,11 @@ The browser receives a customer-specific projection while staff use the CLI to r
 
 ## Shape
 
-- `TicketDesk.create` deduplicates active tickets and retains the higher priority for repeated handovers.
-- SQLite transactions protect updates and the store prevents paying an order item twice.
+- `TicketDesk.create` deduplicates active tickets, retains the higher priority, and persists triage language and human-review state for repeated handovers.
+- Existing SQLite ticket databases migrate missing triage columns with safe defaults; transactions protect updates and the store prevents paying an order item twice.
 - Staff approve or reject reviews through the CLI. Approving a review calls the store's refund checks again.
 
-Citations: `../../../copilot/tickets.py:54`, `../../../copilot/tickets.py:191`, `../../../copilot/store.py:71`, `../../../copilot/cli.py:250`.
+Citations: `../../../copilot/tickets.py:54`, `../../../copilot/tickets.py:72`, `../../../copilot/tickets.py:199`, `../../../copilot/store.py:71`, `../../../copilot/cli.py:250`.
 
 ## Connected to
 

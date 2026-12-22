@@ -67,11 +67,17 @@ class TicketDesk:
                 seq INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id TEXT UNIQUE NOT NULL,
                 customer_id TEXT NOT NULL, order_id TEXT, category TEXT NOT NULL,
                 priority TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL,
-                summary TEXT NOT NULL, chat_summary TEXT NOT NULL, created_at TEXT NOT NULL,
+                summary TEXT NOT NULL, chat_summary TEXT NOT NULL, language TEXT NOT NULL DEFAULT 'english',
+                needs_human INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL, staff_reply TEXT NOT NULL DEFAULT '',
                 internal_note TEXT NOT NULL DEFAULT '', refund_json TEXT
             )"""
         )
+        columns = {row[1] for row in self.connection.execute("PRAGMA table_info(tickets)")}
+        if "language" not in columns:
+            self.connection.execute("ALTER TABLE tickets ADD COLUMN language TEXT NOT NULL DEFAULT 'english'")
+        if "needs_human" not in columns:
+            self.connection.execute("ALTER TABLE tickets ADD COLUMN needs_human INTEGER NOT NULL DEFAULT 0")
         self.connection.execute("CREATE TABLE IF NOT EXISTS refund_claims (ticket_id TEXT PRIMARY KEY)")
         self.connection.commit()
 
@@ -79,7 +85,7 @@ class TicketDesk:
         if self.log_path:
             log_event(self.log_path, event, **fields)
 
-    def create(self, customer_id: str, reason: str, summary: str, category: str = "other", priority: str | None = None, order_id: str | None = None, chat_summary: str = "", refund: dict[str, Any] | None = None) -> dict[str, Any]:
+    def create(self, customer_id: str, reason: str, summary: str, category: str = "other", priority: str | None = None, order_id: str | None = None, chat_summary: str = "", refund: dict[str, Any] | None = None, language: str = "english", needs_human: bool = False) -> dict[str, Any]:
         if reason not in REASONS:
             return {"ok": False, "error": "Unknown ticket reason."}
         if category not in TICKET_CATEGORIES:
@@ -95,14 +101,15 @@ class TicketDesk:
             priority = REASONS[reason]
         with self._lock, self.connection:
             self.connection.execute("BEGIN IMMEDIATE")
-            result = self._create(customer_id, reason, cleaned, category, priority, order_id, chat_summary, refund)
+            result = self._create(customer_id, reason, cleaned, category, priority, order_id, chat_summary, refund, language, needs_human)
         event = "ticket_updated" if result["existing"] else "ticket_created"
         self._log(event, customer_id=customer_id, ticket_id=result["ticket_id"], reason=reason,
                   status=result["status"], priority=priority)
         return result
 
     def _create(self, customer_id: str, reason: str, cleaned: str, category: str, priority: str,
-                order_id: str | None, chat_summary: str, refund: dict[str, Any] | None) -> dict[str, Any]:
+                order_id: str | None, chat_summary: str, refund: dict[str, Any] | None,
+                language: str, needs_human: bool) -> dict[str, Any]:
         existing_query = "SELECT * FROM tickets WHERE customer_id=? AND status NOT IN ('resolved','closed') AND "
         if order_id:
             row = self.connection.execute(existing_query + "order_id=?", (customer_id, order_id)).fetchone()
@@ -112,7 +119,10 @@ class TicketDesk:
         if row:
             note = (row["internal_note"] + "\n" + cleaned).strip()
             elevated = max((row["priority"], priority), key=PRIORITY_RANK.__getitem__)
-            self.connection.execute("UPDATE tickets SET internal_note=?, updated_at=?, priority=? WHERE ticket_id=?", (note[:5000], now, elevated, row["ticket_id"]))
+            self.connection.execute(
+                "UPDATE tickets SET internal_note=?, updated_at=?, priority=?, language=?, needs_human=? WHERE ticket_id=?",
+                (note[:5000], now, elevated, language, int(needs_human or row["needs_human"]), row["ticket_id"]),
+            )
             if refund and not row["refund_json"]:
                 self.connection.execute(
                     "UPDATE tickets SET reason='refund_review', category='refund', refund_json=? WHERE ticket_id=?",
@@ -122,8 +132,8 @@ class TicketDesk:
         seq = self.connection.execute("SELECT COALESCE(MAX(seq),0)+1 FROM tickets").fetchone()[0]
         ticket_id = f"T-{seq:04d}"
         self.connection.execute(
-            "INSERT INTO tickets(ticket_id,customer_id,order_id,category,priority,status,reason,summary,chat_summary,created_at,updated_at,refund_json) VALUES(?,?,?,?,?,'open',?,?,?,?,?,?)",
-            (ticket_id, customer_id, order_id, category, priority, reason, cleaned, _mask_ticket_text(chat_summary)[:500], now, now, json.dumps(refund) if refund else None),
+            "INSERT INTO tickets(ticket_id,customer_id,order_id,category,priority,status,reason,summary,chat_summary,language,needs_human,created_at,updated_at,refund_json) VALUES(?,?,?,?,?,'open',?,?,?,?,?,?,?,?)",
+            (ticket_id, customer_id, order_id, category, priority, reason, cleaned, _mask_ticket_text(chat_summary)[:500], language, int(needs_human), now, now, json.dumps(refund) if refund else None),
         )
         return {"ok": True, "ticket_id": ticket_id, "status": "open", "existing": False}
 
@@ -132,6 +142,7 @@ class TicketDesk:
         item = dict(row)
         raw = item.pop("refund_json")
         item["refund"] = json.loads(raw) if raw else None
+        item["needs_human"] = bool(item["needs_human"])
         return item
 
     def get(self, ticket_id: str) -> dict[str, Any] | None:

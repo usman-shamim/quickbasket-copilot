@@ -30,6 +30,14 @@ CUSTOMER_TOOL_NAMES = [
 _NOT_FOUND = "No order found."
 _NO_HELP = "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
 _TOOL_ERROR = "Sorry, QuickBasket couldn't complete that request. Would you like me to create a ticket?"
+_POLICY_WORDS = ("deliver", "delivery", "area", "refund policy", "return", "payment", "pay", "promo", "warranty", "privacy", "cancel", "substitut", "support hours", "open")
+
+
+def _needs_help_search(message: str) -> bool:
+    normalized = message.casefold()
+    return "?" in message and any(word in normalized for word in _POLICY_WORDS)
+
+
 _CUSTOMER_SYSTEM = """You are QuickBasket customer support. Only discuss QuickBasket.
 Reply in the customer's language (English, Urdu, or Roman Urdu).
 Use search_help for policy and help questions. Answer only with evidence from that search
@@ -91,10 +99,14 @@ def open_customer_ticket(
     summary = " ".join(_safe_text(message).split())[:200] or "Customer needs help."
     category = "refund" if refund else "other"
     priority = None
+    language = "english"
+    needs_human = False
     try:
         triage = triage_message(_safe_text(message), model)
         category = category if refund else triage.category
         priority = triage.priority
+        language = triage.language
+        needs_human = triage.needs_human
         order_id = order_id or triage.order_id
         summary = _safe_text(triage.summary)[:200] or summary
     except Exception:
@@ -104,6 +116,7 @@ def open_customer_ticket(
     return desk.create(
         customer_id, reason, summary, category=category, priority=priority,
         order_id=order_id, chat_summary=_safe_text(message), refund=refund,
+        language=language, needs_human=needs_human,
     )
 
 
@@ -301,8 +314,8 @@ def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[
         if item.name in {"create_ticket", "request_refund"} and data.get("ticket_id"):
             ticket = {"ticket_id": data["ticket_id"], "status": data["status"]}
     reply = _safe_text(_content_text(messages[-1]))
-    if reply != BLOCKED_REPLY and fallback and not sources and not ticket:
-        reply = fallback
+    if reply != BLOCKED_REPLY and _needs_help_search(message) and not sources and not ticket:
+        reply = fallback or _NO_HELP
     if reply.startswith("Model call limit") or reply == "Tool call limit exceeded.":
         reply = "Sorry, this chat has reached its request limit."
     return {"reply": reply, "sources": list(dict.fromkeys(sources)), "ticket": ticket}
