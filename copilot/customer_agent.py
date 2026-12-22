@@ -33,7 +33,7 @@ _NO_HELP = "I couldn't find an answer in the QuickBasket help center. Would you 
 _TOOL_ERROR = "Sorry, QuickBasket couldn't complete that request. Would you like me to create a ticket?"
 _POLICY_WORDS = (
     "policy", "deliver", "delivery", "area", "fee", "fees", "payment", "pay",
-    "accepted", "available", "sell", "promo", "warranty", "privacy", "cancel",
+    "accepted", "available", "sell", "promo", "warranty", "privacy", "cancel", "refund",
     "substitut", "support", "hours", "gift card", "jazzcash", "easypaisa",
 )
 _QUESTION_STARTS = (
@@ -64,6 +64,7 @@ _ORDER_OPERATION_TERMS = _DELIVERY_ISSUE_WORDS + (
     "دیر", "چیک", "ٹریک", "حالت", "اسٹیٹس", "refund", "ریفنڈ", "واپس",
 )
 _ORDER_POLICY_TERMS = ("policy", "rules", "eligible", "eligibility", "time limit", "how long")
+_REFUND_POLICY_TERMS = ("refund policy", "refund rules", "refund kaise", "refund kab", "refund kitna", "refund time")
 _ORDER_ID = re.compile(r"\b[qQ][bB][ -]?\d{4}\b")
 
 
@@ -93,6 +94,8 @@ def _needs_help_search(message: str) -> bool:
         return False
     if "order" in normalized and "policy" not in normalized:
         return False
+    if "refund" in normalized and any(term in normalized for term in _REFUND_POLICY_TERMS):
+        return True
     if "refund" in normalized and "policy" not in normalized and not normalized.startswith(_QUESTION_STARTS):
         return False
     return normalized.endswith("?") or normalized.startswith(_QUESTION_STARTS) or any(word in normalized for word in _POLICY_WORDS)

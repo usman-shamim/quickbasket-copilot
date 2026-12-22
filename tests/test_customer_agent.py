@@ -412,6 +412,19 @@ def test_A5_english_refund_question_with_order_uses_refund_tools(tmp_path: Path)
     assert any(item.name == "check_refund" for item in model.recorded_tools[0])
 
 
+def test_A5_roman_urdu_refund_policy_without_punctuation_uses_help_search(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=["Refund policy details."])
+    search = Mock()
+    search.search.return_value = {"found": False, "results": [], "error": None}
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "Refund kaise milta hai")
+
+    assert result["reply"] == "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
+    search.search.assert_called_once_with("Refund kaise milta hai")
+    assert model.recorded_messages == []
+
+
 def test_A5_refund_policy_question_uses_help_search(tmp_path: Path) -> None:
     model = FakeChatModel(responses=["Refunds are allowed within seven days."])
     search = Mock()
