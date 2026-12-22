@@ -5,7 +5,7 @@ description: Order/product fixtures and policy text consumed by the backend
 cluster: reference-and-quality
 universe: live
 status: verified
-verified: "2026-12-19; branch bonus/frontend; base 2b2ccc0"
+verified: "2026-12-22; phase2/customer-assistant worktree"
 entity: data/orders.json, data/products.json, data/policies.md
 ---
 

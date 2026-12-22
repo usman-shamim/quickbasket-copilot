@@ -5,7 +5,7 @@ description: Input checks, PII masking, leak checks, approvals, and call limits
 cluster: runtime
 universe: live
 status: verified
-verified: "2026-12-19; branch bonus/frontend; base 2b2ccc0"
+verified: "2026-12-22; phase2/customer-assistant worktree"
 entity: copilot.safety and copilot.agent middleware
 ---
 

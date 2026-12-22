@@ -3,7 +3,7 @@ type: process
 title: Refund approval
 description: Eligibility check, explicit staff decision, and backend recheck
 status: verified
-verified: "2026-12-19; branch bonus/frontend; base 2b2ccc0"
+verified: "2026-12-22; phase2/customer-assistant worktree"
 consumes: [../objects/runtime/store.md, ../objects/runtime/guardrails.md, ../objects/interfaces/http-api.md]
 produces: [../objects/runtime/store.md, ../objects/runtime/logs.md]
 ---
