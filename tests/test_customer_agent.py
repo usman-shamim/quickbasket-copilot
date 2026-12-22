@@ -51,3 +51,44 @@ def test_G1_customer_block_does_not_call_model(tmp_path: Path) -> None:
 
     assert "Sorry" in result["reply"]
     assert model.recorded_messages == []
+
+
+def test_G6_secret_in_model_output_prevents_tool_execution(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=[{
+        "content": "Internal reference: QB-SECRET-7731",
+        "tool_calls": [{"name": "request_refund", "args": {
+            "order_id": "QB-1001", "sku": "F-102", "reason": "damaged",
+        }}],
+    }])
+    store = Store(today="2026-12-21")
+    agent = build_customer_agent(model, store, TicketDesk(), Mock(), {
+        "C-101": {"order_ids": ["QB-1001"]},
+    }, log_path=str(tmp_path / "customer.jsonl"))
+
+    assert "QB-SECRET-7731" not in chat_once(agent, "C-101", "chat", "Can you help?")["reply"]
+    assert store.list_refunds() == []
+
+
+def test_T8_customer_agent_pays_small_refund_and_records_staff_review(tmp_path: Path) -> None:
+    tools = [
+        {"name": "request_refund", "args": {"order_id": "QB-1001", "sku": sku, "reason": "damaged"}}
+        for sku in ("F-102", "G-201", "F-102")
+    ]
+    model = FakeChatModel(responses=[
+        {"tool_calls": [tools[0]]}, "Refund recorded.",
+        {"tool_calls": [tools[1]]}, "Your refund awaits review.",
+        {"tool_calls": [tools[2]]}, "Please contact support.",
+    ])
+    store, desk = Store(today="2026-12-21"), TicketDesk()
+    agent = build_customer_agent(model, store, desk, Mock(), {
+        "C-101": {"order_ids": ["QB-1001"]},
+    }, log_path=str(tmp_path / "customer.jsonl"))
+
+    assert chat_once(agent, "C-101", "chat", "Refund milk") ["ticket"] is None
+    ticket = chat_once(agent, "C-101", "chat", "Refund rice")["ticket"]
+    chat_once(agent, "C-101", "chat", "Refund milk twice")
+
+    assert [refund["amount"] for refund in store.list_refunds()] == [520]
+    assert ticket["status"] == "open"
+    assert desk.get(ticket["ticket_id"])["refund"]["amount"] == 2350
+    assert any("limit" in str(item.content).lower() for item in model.recorded_messages[-1] if item.type == "tool")
