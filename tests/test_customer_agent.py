@@ -41,6 +41,34 @@ def test_A5_A6_search_sources_are_scoped_to_current_chat_turn(tmp_path: Path) ->
     search.search.assert_called_once_with("When do you deliver?")
 
 
+def test_A5_delivery_fee_help_hit_is_grounded_with_source(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=["The delivery fee is Rs 150."])
+    search = Mock()
+    search.search.return_value = {"found": True, "results": [
+        {"text": "The delivery fee is Rs 150 per order.", "source": "Delivery times and fees", "file": "03-delivery-times-and-fees.md", "score": 0.9},
+    ], "error": None}
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "How much is the delivery fee?")
+
+    assert result["reply"] == "From: Delivery times and fees: The delivery fee is Rs 150 per order."
+    assert result["sources"] == ["Delivery times and fees"]
+
+
+def test_A5_support_hours_help_hit_is_grounded_with_source(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=["Support is available until 11 PM."])
+    search = Mock()
+    search.search.return_value = {"found": True, "results": [
+        {"text": "Our team works from 9:00 AM to 11:00 PM, every day.", "source": "Support hours and talking to a person", "file": "16-support-hours-and-contact.md", "score": 0.9},
+    ], "error": None}
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "What are your support hours?")
+
+    assert result["reply"] == "From: Support hours and talking to a person: Our team works from 9:00 AM to 11:00 PM, every day."
+    assert result["sources"] == ["Support hours and talking to a person"]
+
+
 def test_A5_customer_delivery_complaint_uses_order_tools(tmp_path: Path) -> None:
     model = FakeChatModel(responses=[
         {"tool_calls": [{"name": "get_my_orders", "args": {}}]},

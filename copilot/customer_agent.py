@@ -41,7 +41,7 @@ _QUESTION_STARTS = (
     "could ", "do ", "does ", "is ", "are ", "will ", "would ", "kya ",
     "kaise ", "kahan ", "kab ", "kitna ", "kitni ", "milta ", "milti ",
 )
-_POLICY_STOPWORDS = {"what", "when", "where", "which", "your", "you", "are", "does", "this", "that", "from", "with", "have", "can", "could", "do", "is", "the"}
+_POLICY_STOPWORDS = {"what", "when", "where", "which", "who", "why", "how", "will", "would", "your", "you", "are", "does", "this", "that", "from", "with", "have", "can", "could", "do", "is", "the", "much"}
 _GENERIC_HELP_TERMS = {"polic", "deliv", "area", "areas", "fee", "fees", "pay", "payme", "suppo", "hour", "acce", "avai"}
 _URDU_SCRIPT = re.compile(r"[\u0600-\u06ff]")
 _DELIVERY_ISSUE_WORDS = (
@@ -117,7 +117,7 @@ def _relevant_help_excerpt(message: str, evidence: list[tuple[str, str]]) -> tup
     query_terms = _help_terms(message)
     specific_terms = query_terms - _GENERIC_HELP_TERMS
     for text, source in evidence:
-        evidence_terms = _help_terms(text)
+        evidence_terms = _help_terms(f"{source} {text}")
         if query_terms & evidence_terms and (not specific_terms or specific_terms & evidence_terms):
             return text[:500], source
     return None
