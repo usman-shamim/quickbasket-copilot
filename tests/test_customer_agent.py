@@ -93,6 +93,16 @@ def test_A5_unpunctuated_policy_question_fails_closed(tmp_path: Path) -> None:
     assert result["sources"] == []
 
 
+def test_A5_urdu_script_policy_question_fails_closed(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=["Yes, JazzCash is accepted."])
+    agent = build_customer_agent(model, Store(), TicketDesk(), Mock(), {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "کیا جاز کیش قبول ہے")
+
+    assert result["reply"] == "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
+    assert result["sources"] == []
+
+
 def test_A11_tool_failure_creates_tool_error_ticket(tmp_path: Path) -> None:
     model = FakeChatModel(responses=[
         {"tool_calls": [{"name": "search_help", "args": {"query": "delivery areas"}}]},

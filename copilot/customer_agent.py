@@ -43,10 +43,13 @@ _QUESTION_STARTS = (
 )
 _POLICY_STOPWORDS = {"what", "when", "where", "which", "your", "are", "does", "this", "that", "from", "with", "have", "can", "could", "do", "is", "the"}
 _GENERIC_HELP_TERMS = {"polic", "deliv", "area", "areas", "fee", "fees", "pay", "payme", "suppo", "hour", "acce", "avai"}
+_URDU_SCRIPT = re.compile(r"[\u0600-\u06ff]")
 
 
 def _needs_help_search(message: str) -> bool:
     normalized = " ".join(message.casefold().split())
+    if _URDU_SCRIPT.search(message):
+        return True
     if "order" in normalized and "policy" not in normalized:
         return False
     if "refund" in normalized and "policy" not in normalized and not normalized.startswith(_QUESTION_STARTS):
@@ -151,6 +154,9 @@ def open_customer_ticket(
         pass
     if order_id not in _owned_orders(customers, customer_id):
         order_id = None
+    needs_human = needs_human or reason in {
+        "asked_for_human", "safety", "legal", "refund_review", "chat_flagged", "not_found", "tool_error",
+    }
     return desk.create(
         customer_id, reason, summary, category=category, priority=priority,
         order_id=order_id, chat_summary=_safe_text(message), refund=refund,

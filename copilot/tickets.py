@@ -96,6 +96,13 @@ class TicketDesk:
         self.connection.commit()
 
     def _migrate_refund_claims(self) -> None:
+        legacy_ids: set[str] = set()
+        if self.connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='refund_claims_legacy'"
+        ).fetchone():
+            legacy_ids = {
+                row[0] for row in self.connection.execute("SELECT ticket_id FROM refund_claims_legacy")
+            }
         rows = self.connection.execute(
             "SELECT ticket_id, refund_json FROM tickets WHERE refund_json IS NOT NULL"
         ).fetchall()
@@ -107,9 +114,10 @@ class TicketDesk:
                 continue
             if not isinstance(refund, dict) or not {"sku", "amount", "refund_reason"} <= refund.keys():
                 continue
+            status = "processing" if row["ticket_id"] in legacy_ids else "pending"
             self.connection.execute(
-                "INSERT OR IGNORE INTO refund_claims(ticket_id,sku,amount,refund_reason,created_at,updated_at) VALUES(?,?,?,?,?,?)",
-                (row["ticket_id"], refund["sku"], refund["amount"], refund["refund_reason"], now, now),
+                "INSERT OR IGNORE INTO refund_claims(ticket_id,sku,amount,refund_reason,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                (row["ticket_id"], refund["sku"], refund["amount"], refund["refund_reason"], status, now, now),
             )
 
     def _log(self, event: str, **fields: Any) -> None:

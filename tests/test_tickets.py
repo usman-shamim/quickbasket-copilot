@@ -1,3 +1,5 @@
+import json
+
 from copilot.store import Store
 from copilot.customer_agent import open_customer_ticket
 from copilot.tickets import (
@@ -53,6 +55,16 @@ def test_T6a_customer_handover_and_refund_tickets_keep_triage(tmp_path):
     refund_saved = desk.get(refund["ticket_id"])
     assert (handover_saved["language"], handover_saved["needs_human"]) == ("urdu", True)
     assert (refund_saved["language"], refund_saved["needs_human"]) == ("roman_urdu", True)
+
+
+def test_T6a_handover_reason_overrides_false_triage(tmp_path):
+    model = FakeChatModel(structured_responses=[
+        {"category": "complaint", "priority": "normal", "language": "english", "summary": "Need a person", "needs_human": False},
+    ])
+    desk = TicketDesk(tmp_path / "tickets.sqlite")
+    ticket = open_customer_ticket(model, desk, {"C-101": {"order_ids": []}}, "C-101", "asked_for_human", "I want a person")
+
+    assert desk.get(ticket["ticket_id"])["needs_human"] is True
 
 
 def test_T3_status_moves_are_enforced(tmp_path):
@@ -126,6 +138,26 @@ def test_T8_multiple_refund_claims_on_one_order_ticket_are_individual(tmp_path):
     assert desk.get(first["ticket_id"])["status"] == "open"
     assert approve_refund_ticket(desk, store, second["ticket_id"], second["claim_id"])["ok"]
     assert desk.get(first["ticket_id"])["status"] == "resolved"
+
+
+def test_T6a_legacy_refund_marker_is_not_pending_after_restart(tmp_path):
+    import sqlite3
+
+    db_path = tmp_path / "legacy.sqlite"
+    connection = sqlite3.connect(db_path)
+    connection.execute("CREATE TABLE tickets (seq INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id TEXT UNIQUE NOT NULL, customer_id TEXT NOT NULL, order_id TEXT, category TEXT NOT NULL, priority TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL, summary TEXT NOT NULL, chat_summary TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, staff_reply TEXT NOT NULL DEFAULT '', internal_note TEXT NOT NULL DEFAULT '', refund_json TEXT)")
+    connection.execute("CREATE TABLE refund_claims (ticket_id TEXT PRIMARY KEY)")
+    connection.execute("INSERT INTO tickets(ticket_id,customer_id,order_id,category,priority,status,reason,summary,chat_summary,created_at,updated_at,refund_json) VALUES('T-0001','C-101','QB-1001','refund','high','open','refund_review','Refund','', 'now','now',?)", (json.dumps({"sku": "F-102", "amount": 520, "refund_reason": "damaged"}),))
+    connection.execute("INSERT INTO refund_claims(ticket_id) VALUES('T-0001')")
+    connection.commit()
+    connection.close()
+
+    desk = TicketDesk(db_path)
+    saved = desk.get("T-0001")
+
+    assert saved["refunds"][0]["status"] == "processing"
+    assert approve_refund_ticket(desk, Store(today="2026-12-21"), "T-0001")["ok"] is False
+    assert Store(db_path=tmp_path / "store.sqlite").list_refunds() == []
 
 
 def test_T11_refund_approval_rechecks_store_rules(tmp_path):
