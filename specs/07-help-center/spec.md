@@ -13,7 +13,7 @@ Customers need accurate answers from QuickBasket's help center. Search should re
 ## 3. Rules
 - K1: Help pages are Markdown and are the sole source for customer help answers.
 - K2: Split pages by headings and long sections into overlapping chunks of at most 800 characters; retain file, title and heading metadata.
-- K3: Embed chunks and queries with the configured `gemini-embedding-2` model.
+- K3: Embed chunks and queries with the configured `llama-text-embed-v2` model.
 - K4: Store vectors in the configured Pinecone index using its dense embedding configuration.
 - K5: Rebuild refreshes the help documents in their dedicated namespace and reports page and chunk totals without duplicates.
 - K6: Search returns at most three best-first chunks with text, source and score.
@@ -23,8 +23,8 @@ Customers need accurate answers from QuickBasket's help center. Search should re
 ## 4. Acceptance criteria
 - K1-a: Given help Markdown pages, when loaded, then each page is represented and no other policy source is indexed.
 - K2-a: Given a long section, when split, then every chunk is at most 800 characters and records file, title, heading and source.
-- K3-a: Given indexing and query text, when embedded, then both use the configured `gemini-embedding-2` model.
-- K4-a: Given Pinecone settings, then the configured index and hosted dense embedding model are used; vectors use the configured dimension (3,072 by default).
+- K3-a: Given indexing and query text, when embedded, then both use the configured `llama-text-embed-v2` model.
+- K4-a: Given Pinecone settings, then the configured index and hosted dense embedding model are used; vectors use the configured dimension (1,024 by default).
 - K5-a: Given the same pages, when rebuild runs twice, then both runs report identical page and chunk counts.
 - K6-a: Given a relevant query, then up to three results are ordered by descending score and include text, source and score.
 - K7-a: Given a best score below MIN_SCORE, then found is false and results are empty.

@@ -3,7 +3,7 @@
 - Spec: specs/07-help-center/spec.md
 
 ## 1. Approach
-Load Markdown pages as Documents, split sections and oversized content, then upsert/search through Pinecone's configured `gemini-embedding-2` dense model and 3,072-dimensional index. Use an adapter/fake for offline tests rather than contacting Pinecone. Confirm Pinecone hosted model availability and plan eligibility before implementation; current Pinecone docs list `gemini-embedding-2` at up to 3,072 dimensions and its model gallery currently marks it Builder+ ([model gallery](https://docs.pinecone.io/models/overview), [model details](https://docs.pinecone.io/models/gemini-embedding-2)). LangChain's maintained integration is `langchain-pinecone` / `PineconeVectorStore` ([integration docs](https://docs.langchain.com/oss/python/integrations/providers/pinecone)).
+Load Markdown pages as Documents, split sections and oversized content, then upsert and search through Pinecone's Documents API. The deployed `qb` schema embeds `chunk_text` with hosted `llama-text-embed-v2` at 1,024 dimensions. Offline tests inject a fake index.
 
 ## 2. Files
 | File | New or changed | What it does |
@@ -15,7 +15,7 @@ Load Markdown pages as Documents, split sections and oversized content, then ups
 | .gitignore | Changed | Ignore local database/cache artifacts and secrets. |
 
 ## 3. Data
-Each chunk stores text and metadata: file, title, heading, source. Pinecone index uses configured name and dimension (default 3,072). API keys remain backend-only.
+Each chunk stores text and metadata: file, title, heading, source. Pinecone index uses configured name and dimension (default 1,024). API keys remain backend-only.
 
 ## 4. Functions
 | Function | Input | Output | Rules |
