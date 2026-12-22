@@ -83,6 +83,23 @@ def test_A11_tool_failure_creates_tool_error_ticket(tmp_path: Path) -> None:
     assert desk.get(result["ticket"]["ticket_id"])["reason"] == "tool_error"
 
 
+def test_A5_irrelevant_help_hit_fails_closed(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=[
+        {"tool_calls": [{"name": "search_help", "args": {"query": "delivery areas"}}]},
+        "We deliver everywhere.",
+    ])
+    search = Mock()
+    search.search.return_value = {"found": True, "results": [
+        {"text": "Refunds for damaged items are reviewed within seven days.", "source": "Refund policy", "file": "refund.md", "score": 0.9},
+    ], "error": None}
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "What are your delivery areas")
+
+    assert result["reply"] == "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
+    assert result["sources"] == []
+
+
 def test_A5_policy_question_with_empty_search_fails_closed(tmp_path: Path) -> None:
     model = FakeChatModel(responses=[
         {"tool_calls": [{"name": "search_help", "args": {"query": "Do you deliver to Lahore?"}}]},

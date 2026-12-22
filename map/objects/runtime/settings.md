@@ -33,7 +33,7 @@ the agent, keeping secrets out of business modules and tests.
 Citations: `../../../copilot/config.py:15`, `../../../copilot/config.py:20`,
 `../../../copilot/config.py:26`, `../../../copilot/config.py:39`,
 `../../../copilot/config.py:44`, `../../../copilot/config.py:65`, `../../../copilot/config.py:108`,
-`../../../TECH-REQUIREMENTS.md:16`, `../../../TECH-REQUIREMENTS.md:17`.
+`../../../TECH-REQUIREMENTS-PHASE-2.md:13`, `../../../TECH-REQUIREMENTS-PHASE-2.md:14`.
 
 ## Connected to
 
@@ -59,5 +59,5 @@ Citations: `../../../copilot/config.py:15`, `../../../copilot/config.py:20`,
 ## See
 
 - Source: [copilot/config.py](../../../copilot/config.py)
-- Settings contract: [TECH-REQUIREMENTS.md](../../../TECH-REQUIREMENTS.md)
+- Settings contract: [TECH-REQUIREMENTS-PHASE-2.md](../../../TECH-REQUIREMENTS-PHASE-2.md)
 - Process: [chat-turn.md](../../processes/chat-turn.md)

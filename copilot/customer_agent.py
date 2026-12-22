@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
@@ -31,11 +32,25 @@ _NOT_FOUND = "No order found."
 _NO_HELP = "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
 _TOOL_ERROR = "Sorry, QuickBasket couldn't complete that request. Would you like me to create a ticket?"
 _POLICY_WORDS = ("deliver", "delivery", "area", "refund policy", "return", "payment", "pay", "promo", "warranty", "privacy", "cancel", "substitut", "support hours", "open")
+_POLICY_STOPWORDS = {"what", "when", "where", "which", "your", "are", "does", "this", "that", "from", "with", "have"}
 
 
 def _needs_help_search(message: str) -> bool:
     normalized = message.casefold()
     return any(word in normalized for word in _POLICY_WORDS)
+
+
+def _help_terms(text: str) -> set[str]:
+    return {
+        word[:5] for word in re.findall(r"[a-z0-9]+", text.casefold())
+        if len(word) >= 4 and word not in _POLICY_STOPWORDS
+    }
+
+
+def _grounded_help_reply(message: str, reply: str, evidence: list[str]) -> bool:
+    query_terms = _help_terms(message)
+    evidence_terms = set().union(*(_help_terms(text) for text in evidence))
+    return bool(query_terms & evidence_terms and _help_terms(reply) & evidence_terms)
 
 
 _CUSTOMER_SYSTEM = """You are QuickBasket customer support. Only discuss QuickBasket.
@@ -300,6 +315,7 @@ def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[
     messages = result["messages"]
     start = next(index for index, item in enumerate(messages) if item.id == turn.id)
     sources: list[str] = []
+    evidence: list[str] = []
     ticket = None
     fallback = None
     tool_failed = False
@@ -322,8 +338,10 @@ def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[
             elif not data.get("found"):
                 fallback = _NO_HELP
             else:
+                evidence.extend(_safe_text(hit["text"]) for hit in data["results"])
                 sources.extend(_safe_text(hit["source"]) for hit in data["results"])
         if data.get("reason") == "tool_error":
+
             fallback = _TOOL_ERROR
             tool_failed = True
         if (item.name in {"create_ticket", "request_refund"} or data.get("reason") == "tool_error") and data.get("ticket_id"):
@@ -331,8 +349,10 @@ def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[
     reply = _safe_text(_content_text(messages[-1]))
     if reply != BLOCKED_REPLY and tool_failed:
         reply = _TOOL_ERROR
-    elif reply != BLOCKED_REPLY and _needs_help_search(message) and not sources and not ticket:
-        reply = fallback or _NO_HELP
+    elif reply != BLOCKED_REPLY and _needs_help_search(message) and not ticket:
+        if not sources or not _grounded_help_reply(message, reply, evidence):
+            reply = fallback or _NO_HELP
+            sources = []
     if reply.startswith("Model call limit") or reply == "Tool call limit exceeded.":
         reply = "Sorry, this chat has reached its request limit."
     return {"reply": reply, "sources": list(dict.fromkeys(sources)), "ticket": ticket}
