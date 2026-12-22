@@ -20,7 +20,7 @@ Let customers safely ask about help topics, their own orders, products, refunds 
 - A2-a: Successful login returns a high-entropy token and protected endpoints reject missing/invalid tokens.
 - A3-a: Customer ID in all data access is taken from authenticated session context.
 - A4-a: Agent exposes exactly the named eight customer tools.
-- A5-a: Help answer emits only a relevant retrieved excerpt with its matching source; application-owned retrieval runs even when the model omits the help tool, Unicode English/Urdu/Roman Urdu evidence is supported, below-cutoff or unsupported search is disclosed, and an explicit staff/ticket request creates a `not_found` ticket; order details are tool sourced.
+- A5-a: Policy turns query help once and emit only a relevant excerpt with its matching source. They complete before the model can call order or refund tools. Search supports English, Urdu and Roman Urdu evidence. Unsupported results offer a ticket. An explicit ticket request or acceptance in the same chat creates a `not_found` ticket. Order details are tool sourced.
 - A6-a: Same customer/chat retains history; another chat or customer sees none of it.
 - A7-a: Foreign and nonexistent order lookups return identical customer-visible text.
 - A8/A9-a: Health and authenticated API endpoints return the documented response shapes, including sources and optional ticket.

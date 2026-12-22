@@ -21,9 +21,10 @@ The backend owns customer identity. Browser requests use an opaque bearer token 
 
 - `create_app` serves login, logout, health, chat and customer ticket reads.
 - Chat checks the request budget before running the agent. Customer and chat IDs scope checkpoint state.
+- Policy turns search the help center once and return a cited excerpt or fallback before the agent can call order or refund tools. The same chat can accept a ticket offer on a later turn.
 - The web page renders replies and sources as text and keeps the token in memory.
 
-Citations: `../../../copilot/api.py:314`, `../../../copilot/customer_agent.py:270`, `../../../web/assets/chat.js:1`.
+Citations: `../../../copilot/api.py:314`, `../../../copilot/customer_agent.py:381`, `../../../web/assets/chat.js:1`.
 
 ## Connected to
 

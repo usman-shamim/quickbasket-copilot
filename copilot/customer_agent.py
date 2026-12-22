@@ -343,12 +343,11 @@ def build_customer_agent(
     agent._customer_desk = desk
     agent._customer_customers = customers
     agent._customer_search = search
+    agent._customer_log_path = log_path
     return agent
 
 
 def _boundary_help_evidence(agent: Any, message: str) -> tuple[list[tuple[str, str]], str | None]:
-    if not _needs_help_search(message):
-        return [], None
     try:
         result = agent._customer_search.search(_safe_text(message))
     except Exception:
@@ -365,21 +364,84 @@ def _boundary_help_evidence(agent: Any, message: str) -> tuple[list[tuple[str, s
     return evidence, None if result.get("found") and evidence else _NO_HELP
 
 
+def _boundary_ticket(agent: Any, customer_id: str, reason: str, message: str) -> dict[str, str] | None:
+    created = open_customer_ticket(
+        agent._customer_model, agent._customer_desk, agent._customer_customers,
+        customer_id, reason, message,
+    )
+    if created.get("ok"):
+        return {"ticket_id": created["ticket_id"], "status": created["status"]}
+    return None
+
+
+def _accepts_help_offer(agent: Any, config: dict[str, Any], message: str) -> bool:
+    normalized = " ".join(message.casefold().strip(" .!?۔").split())
+    if normalized not in {"yes", "yes please", "please do", "create a ticket", "please create a ticket",
+                          "haan", "han", "جی", "ہاں"}:
+        return False
+    history = agent.get_state(config).values.get("messages", [])
+    return bool(history and history[-1].additional_kwargs.get("quickbasket_help_offer"))
+
+
+def _policy_turn(
+    agent: Any, config: dict[str, Any], customer_id: str, message: str, accepted_offer: bool,
+) -> dict[str, Any]:
+    fields = {"thread_id": config["configurable"]["thread_id"], "customer_id": customer_id}
+    log_event(agent._customer_log_path, "message_in", text=_safe_text(message), chars=len(message), **fields)
+    sources: list[str] = []
+    ticket = None
+    reason = None
+    if accepted_offer:
+        reason = "not_found"
+        reply = "I’ve sent this to our support team."
+    else:
+        evidence, fallback = _boundary_help_evidence(agent, message)
+        excerpt = _relevant_help_excerpt(message, evidence) if fallback is None else None
+        if excerpt:
+            text, source = excerpt
+            sources = [source]
+            reply = f"From: {source}: {text}"
+        elif fallback == _TOOL_ERROR:
+            reason = "tool_error"
+            reply = _TOOL_ERROR
+        else:
+            reply = _NO_HELP
+            if _wants_ticket(message):
+                reason = "not_found"
+    if reason:
+        ticket = _boundary_ticket(agent, customer_id, reason, "Help center search failed." if reason == "tool_error" else message)
+        if ticket:
+            log_event(agent._customer_log_path, "escalated", reason=reason, ticket_id=ticket["ticket_id"], **fields)
+            reply = ("Sorry, QuickBasket couldn't complete that request." if reason == "tool_error"
+                     else "I’ve sent this to our support team.")
+        elif accepted_offer:
+            reply = "Sorry, I couldn’t create a support ticket."
+    agent.update_state(config, {"messages": [
+        HumanMessage(content=_safe_text(message), id=uuid4().hex),
+        AIMessage(content=reply, additional_kwargs={"quickbasket_help_offer": reply == _NO_HELP}),
+    ]}, as_node="model")
+    return {"reply": reply, "sources": sources, "ticket": ticket}
+
+
 def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[str, Any]:
     """Run one chat message and return its sources and ticket data."""
-    boundary_evidence, boundary_fallback = _boundary_help_evidence(agent, message)
+    config = {"configurable": {"thread_id": f"{customer_id}:{chat_id}"}}
+    if check_input(message) is None:
+        accepted_offer = _accepts_help_offer(agent, config, message)
+        if accepted_offer or _needs_help_search(message):
+            return _policy_turn(agent, config, customer_id, message, accepted_offer)
     turn = HumanMessage(content=message, id=uuid4().hex)
     result = agent.invoke(
-        {"messages": [turn]}, {"configurable": {"thread_id": f"{customer_id}:{chat_id}"}},
+        {"messages": [turn]}, config,
         context=CustomerContext(customer_id),
     )
     messages = result["messages"]
     start = next(index for index, item in enumerate(messages) if item.id == turn.id)
     sources: list[str] = []
-    evidence: list[tuple[str, str]] = boundary_evidence.copy()
+    evidence: list[tuple[str, str]] = []
     ticket = None
-    fallback = boundary_fallback
-    tool_failed = boundary_fallback == _TOOL_ERROR
+    fallback = None
+    tool_failed = False
     for item in messages[start + 1:]:
         if item.type != "tool":
             continue
@@ -393,7 +455,7 @@ def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[
             continue
         if not isinstance(data, dict):
             continue
-        if item.name == "search_help" and not boundary_evidence:
+        if item.name == "search_help":
             if data.get("error"):
                 fallback = _TOOL_ERROR
             elif not data.get("found"):
@@ -422,10 +484,10 @@ def chat_once(agent: Any, customer_id: str, chat_id: str, message: str) -> dict[
                 ticket = {"ticket_id": created["ticket_id"], "status": created["status"]}
     if reply != BLOCKED_REPLY and tool_failed:
         reply = _TOOL_ERROR
-    elif reply != BLOCKED_REPLY and _needs_help_search(message):
+    elif reply != BLOCKED_REPLY and (evidence or fallback):
         excerpt = _relevant_help_excerpt(message, evidence)
         if excerpt is None:
-            reply = boundary_fallback or fallback or _NO_HELP
+            reply = fallback or _NO_HELP
             sources = []
             if reply == _NO_HELP and _wants_ticket(message) and ticket is None:
                 desk = getattr(agent, "_customer_desk", None)

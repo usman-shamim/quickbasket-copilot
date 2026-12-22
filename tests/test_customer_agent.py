@@ -26,10 +26,7 @@ def test_A3_A4_A7_order_tools_ignore_foreign_orders(tmp_path: Path) -> None:
 
 
 def test_A5_A6_search_sources_are_scoped_to_current_chat_turn(tmp_path: Path) -> None:
-    model = FakeChatModel(responses=[
-        {"tool_calls": [{"name": "search_help", "args": {"query": "Delivery"}}]},
-        "Here are the delivery times.", "Hello.", "Hello again.",
-    ])
+    model = FakeChatModel(responses=["Hello.", "Hello again."])
     search = Mock()
     search.search.return_value = {"found": True, "results": [
         {"text": "Delivery runs daily.", "source": "Delivery › Times", "file": "delivery.md", "score": 0.8},
@@ -39,8 +36,9 @@ def test_A5_A6_search_sources_are_scoped_to_current_chat_turn(tmp_path: Path) ->
     assert chat_once(agent, "C-101", "same", "When do you deliver?")["sources"] == ["Delivery › Times"]
     assert chat_once(agent, "C-101", "same", "Thanks!")["sources"] == []
     assert chat_once(agent, "C-102", "same", "Hello")["sources"] == []
-    assert any(message.content == "When do you deliver?" for message in model.recorded_messages[2])
-    assert all(message.content != "When do you deliver?" for message in model.recorded_messages[3])
+    assert any(message.content == "When do you deliver?" for message in model.recorded_messages[0])
+    assert all(message.content != "When do you deliver?" for message in model.recorded_messages[1])
+    search.search.assert_called_once_with("When do you deliver?")
 
 
 def test_A5_unrecognized_policy_question_fails_closed(tmp_path: Path) -> None:
@@ -191,11 +189,12 @@ def test_A5_contradictory_model_reply_is_replaced_by_help_excerpt(tmp_path: Path
     assert "Yes, JazzCash is accepted." not in result["reply"]
 
 
-def test_A5_policy_fallback_still_applies_when_ticket_created(tmp_path: Path) -> None:
+def test_A5_policy_turn_cannot_create_a_ticket_or_pay_a_refund(tmp_path: Path) -> None:
     model = FakeChatModel(responses=[
         {"tool_calls": [
             {"name": "search_help", "args": {"query": "delivery areas"}},
             {"name": "create_ticket", "args": {"summary": "Need delivery areas", "reason": "asked_for_human", "order_id": None}},
+            {"name": "request_refund", "args": {"order_id": "QB-1001", "sku": "F-102", "reason": "damaged"}},
         ]},
         "We deliver everywhere.",
     ])
@@ -203,13 +202,32 @@ def test_A5_policy_fallback_still_applies_when_ticket_created(tmp_path: Path) ->
     search.search.return_value = {"found": True, "results": [
         {"text": "Refunds for damaged items are reviewed within seven days.", "source": "Refund policy", "file": "refund.md", "score": 0.9},
     ], "error": None}
-    desk = TicketDesk()
-    agent = build_customer_agent(model, Store(), desk, search, {}, log_path=str(tmp_path / "customer.jsonl"))
+    desk, store = TicketDesk(), Store(today="2026-12-21")
+    agent = build_customer_agent(model, store, desk, search, {"C-101": {"order_ids": ["QB-1001"]}},
+                                 log_path=str(tmp_path / "customer.jsonl"))
 
     result = chat_once(agent, "C-101", "chat", "What are your delivery areas")
 
     assert result["reply"] == "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
-    assert result["ticket"] is not None
+    assert result["ticket"] is None
+    assert desk.open_tickets() == []
+    assert store.list_refunds() == []
+    assert model.recorded_messages == []
+    search.search.assert_called_once_with("What are your delivery areas")
+
+
+def test_T4_not_found_offer_acceptance_is_scoped_to_chat(tmp_path: Path) -> None:
+    search = Mock()
+    search.search.return_value = {"found": False, "results": [], "error": None}
+    desk = TicketDesk()
+    agent = build_customer_agent(FakeChatModel(responses=["How can I help?"]), Store(), desk, search, {},
+                                 log_path=str(tmp_path / "customer.jsonl"))
+
+    assert chat_once(agent, "C-101", "one", "Is JazzCash accepted?")["ticket"] is None
+    assert chat_once(agent, "C-101", "two", "Yes")["ticket"] is None
+    reply = chat_once(agent, "C-101", "one", "Yes")
+    assert desk.get(reply["ticket"]["ticket_id"])["reason"] == "not_found"
+    search.search.assert_called_once_with("Is JazzCash accepted?")
 
 
 def test_T4_not_found_ticket_is_created_on_explicit_request(tmp_path: Path) -> None:
