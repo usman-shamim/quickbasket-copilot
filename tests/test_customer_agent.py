@@ -146,6 +146,31 @@ def test_A5_hypothetical_delivery_policy_uses_help_search(tmp_path: Path) -> Non
     assert model.recorded_messages == []
 
 
+def test_A5_order_cancellation_policy_uses_help_search(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=["Cancel your order now."])
+    search = Mock()
+    search.search.return_value = {"found": False, "results": [], "error": None}
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "Can I cancel my order?")
+
+    assert result["reply"] == "I couldn't find an answer in the QuickBasket help center. Would you like me to create a ticket?"
+    search.search.assert_called_once_with("Can I cancel my order?")
+    assert model.recorded_messages == []
+
+
+def test_A5_imperative_order_cancellation_uses_customer_tools(tmp_path: Path) -> None:
+    model = FakeChatModel(responses=["I can help cancel that order."])
+    search = Mock()
+    agent = build_customer_agent(model, Store(), TicketDesk(), search, {}, log_path=str(tmp_path / "customer.jsonl"))
+
+    result = chat_once(agent, "C-101", "chat", "Cancel my order")
+
+    assert result["reply"] == "I can help cancel that order."
+    search.search.assert_not_called()
+    assert model.recorded_messages
+
+
 def test_A5_unrecognized_policy_question_fails_closed(tmp_path: Path) -> None:
     model = FakeChatModel(responses=["Yes, JazzCash is accepted."])
     search = Mock()
@@ -333,6 +358,35 @@ def test_T4_not_found_offer_acceptance_is_scoped_to_chat(tmp_path: Path) -> None
     reply = chat_once(agent, "C-101", "one", "Yes")
     assert desk.get(reply["ticket"]["ticket_id"])["reason"] == "not_found"
     search.search.assert_called_once_with("Is JazzCash accepted?")
+
+
+def test_T4_natural_ticket_acceptance_keeps_original_help_context(tmp_path: Path) -> None:
+    search = Mock()
+    search.search.return_value = {"found": False, "results": [], "error": None}
+    desk = TicketDesk()
+    agent = build_customer_agent(FakeChatModel(), Store(), desk, search, {},
+                                 log_path=str(tmp_path / "customer.jsonl"))
+
+    chat_once(agent, "C-101", "chat", "Do you deliver to Lahore?")
+    result = chat_once(agent, "C-101", "chat", "Yes, please create one")
+
+    ticket = desk.get(result["ticket"]["ticket_id"])
+    assert ticket["reason"] == "not_found"
+    assert ticket["summary"] == "Do you deliver to Lahore?"
+
+
+def test_T4_ticket_refusal_does_not_accept_help_offer(tmp_path: Path) -> None:
+    search = Mock()
+    search.search.return_value = {"found": False, "results": [], "error": None}
+    desk = TicketDesk()
+    agent = build_customer_agent(FakeChatModel(responses=["Okay, I won't create one."]), Store(), desk, search, {},
+                                 log_path=str(tmp_path / "customer.jsonl"))
+
+    chat_once(agent, "C-101", "chat", "Do you deliver to Lahore?")
+    result = chat_once(agent, "C-101", "chat", "No, please don't create one")
+
+    assert result["ticket"] is None
+    assert desk.open_tickets() == []
 
 
 def test_T4_not_found_ticket_is_created_on_explicit_request(tmp_path: Path) -> None:

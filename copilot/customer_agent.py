@@ -61,7 +61,7 @@ _REFUND_REQUEST_TERMS = (
 _ORDER_OPERATION_TERMS = _DELIVERY_ISSUE_WORDS + (
     "status", "track", "check", "where", "kahan", "kidhar", "nahi aya", "nahi aaya",
     "nahi mila", "der se", "abhi tak", "کہاں", "نہیں آیا", "نہیں ملا", "تاخیر",
-    "دیر", "چیک", "ٹریک", "حالت", "اسٹیٹس", "refund", "ریفنڈ", "واپس",
+    "دیر", "چیک", "ٹریک", "حالت", "اسٹیٹس", "refund", "ریفنڈ", "واپس", "cancel",
 )
 _ORDER_POLICY_TERMS = ("policy", "rules", "eligible", "eligibility", "time limit", "how long")
 _REFUND_POLICY_TERMS = ("refund policy", "refund rules", "refund kaise", "refund kab", "refund kitna", "refund time")
@@ -72,7 +72,14 @@ def _is_customer_order_request(normalized: str, message: str) -> bool:
     has_order_context = bool(_ORDER_ID.search(message)) or any(term in normalized for term in _ORDER_REQUEST_CONTEXT)
     has_refund_request = any(term in normalized for term in _REFUND_REQUEST_TERMS)
     hypothetical = normalized.startswith(("what if ", "what happens if ", "if ", "agar ", "اگر "))
-    policy_question = any(term in normalized for term in _ORDER_POLICY_TERMS)
+    policy_question = (
+        any(term in normalized for term in _ORDER_POLICY_TERMS + _REFUND_POLICY_TERMS)
+        or ("cancel" in normalized and normalized.startswith(_QUESTION_STARTS) and not _ORDER_ID.search(message))
+    )
+    direct_refund = normalized.startswith("refund ") and not any(
+        term in normalized for term in _REFUND_POLICY_TERMS
+    )
+    has_refund_request = has_refund_request or direct_refund
     return (
         not hypothetical and not policy_question
         and (has_order_context or has_refund_request)
@@ -91,12 +98,6 @@ def _needs_help_search(message: str) -> bool:
         and any(term in normalized for term in _DELIVERY_ISSUE_WORDS)
         and not normalized.startswith(("what if ", "what happens if ", "if "))
     ):
-        return False
-    if "order" in normalized and "policy" not in normalized:
-        return False
-    if "refund" in normalized and any(term in normalized for term in _REFUND_POLICY_TERMS):
-        return True
-    if "refund" in normalized and "policy" not in normalized and not normalized.startswith(_QUESTION_STARTS):
         return False
     return normalized.endswith("?") or normalized.startswith(_QUESTION_STARTS) or any(word in normalized for word in _POLICY_WORDS)
 
@@ -423,12 +424,17 @@ def _boundary_ticket(agent: Any, customer_id: str, reason: str, message: str, th
 
 
 def _accepts_help_offer(agent: Any, config: dict[str, Any], message: str) -> bool:
-    normalized = " ".join(message.casefold().strip(" .!?۔").split())
-    if normalized not in {"yes", "yes please", "please do", "create a ticket", "please create a ticket",
-                          "haan", "han", "جی", "ہاں"}:
-        return False
+    normalized = " ".join(re.sub(r"[^\w\s]", " ", message.casefold()).split())
     history = agent.get_state(config).values.get("messages", [])
-    return bool(history and history[-1].additional_kwargs.get("quickbasket_help_offer"))
+    if not history or not history[-1].additional_kwargs.get("quickbasket_help_offer"):
+        return False
+    if normalized.startswith(("no ", "nah ", "nahi ", "don't ", "do not ")):
+        return False
+    affirming = normalized in {"yes", "haan", "han", "جی", "ہاں"} or normalized.startswith(("yes ", "haan ", "han ", "جی ", "ہاں "))
+    action = any(term in normalized for term in (
+        "create a ticket", "create ticket", "create one", "make a ticket", "make one", "open a ticket", "open one",
+    ))
+    return normalized in {"yes", "haan", "han", "جی", "ہاں", "please do", "create a ticket", "please create a ticket", "please make one"} or (affirming and action)
 
 
 def _policy_turn(
@@ -439,7 +445,11 @@ def _policy_turn(
     sources: list[str] = []
     ticket = None
     reason = None
+    ticket_message = message
     if accepted_offer:
+        history = agent.get_state(config).values.get("messages", [])
+        if len(history) >= 2:
+            ticket_message = _content_text(history[-2])
         reason = "not_found"
         reply = "I’ve sent this to our support team."
     else:
@@ -459,7 +469,7 @@ def _policy_turn(
     if reason:
         ticket = _boundary_ticket(
             agent, customer_id, reason,
-            "Help center search failed." if reason == "tool_error" else message,
+            "Help center search failed." if reason == "tool_error" else ticket_message,
             fields["thread_id"],
         )
         if ticket:
