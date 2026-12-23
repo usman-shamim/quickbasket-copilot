@@ -5,7 +5,7 @@ description: Python/uv backend and Node/Vite frontend setup
 cluster: reference-and-quality
 universe: live
 status: verified
-verified: "2026-12-19; branch bonus/frontend; base 2b2ccc0"
+verified: "2026-12-22; phase2/customer-assistant worktree"
 entity: pyproject.toml and frontend/package.json
 ---
 
@@ -24,14 +24,11 @@ commands join the two processes locally.
 - `pyproject.toml` defines supported Python versions, backend dependencies, and
   pytest discovery.
 - `frontend/package.json` defines Vite dev/build/preview scripts.
-- `.mise.toml` selects the already-installed Node runtime in this worktree; it
-  is currently untracked and must be included if this setting should travel
-  with the repository.
 - Root README commands run API and Vite in separate terminals.
 
 Citations: `../../../pyproject.toml:1`, `../../../pyproject.toml:25`,
-`../../../frontend/package.json:1`, `../../../.mise.toml:2`,
-`../../../README.md:35`, `../../../README.md:38`, `../../../README.md:46`.
+`../../../frontend/package.json:1`, `../../../README.md:35`,
+`../../../README.md:38`, `../../../README.md:46`.
 
 ## Connected to
 

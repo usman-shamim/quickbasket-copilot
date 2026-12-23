@@ -3,7 +3,7 @@ type: process
 title: Evaluation run
 description: Runs support cases and attacks against the configured live model
 status: verified
-verified: "2026-12-19; branch bonus/frontend; base 2b2ccc0"
+verified: "2026-12-22; phase2/customer-assistant worktree"
 consumes: [../objects/reference-and-quality/quality-checks.md, ../objects/runtime/support-agent.md, ../objects/runtime/ticket-triage.md]
 produces: [../objects/reference-and-quality/quality-checks.md, ../objects/runtime/logs.md]
 ---

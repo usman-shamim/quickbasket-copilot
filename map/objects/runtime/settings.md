@@ -1,11 +1,11 @@
 ---
 type: object
 title: Model settings
-description: Loads model, API key, date, and rate-limit settings from environment
+description: Loads chat model, Pinecone, store date, and rate-limit settings
 cluster: runtime
 universe: live
 status: verified
-verified: "2026-12-19; branch bonus/frontend; base 2b2ccc0"
+verified: "2026-12-22, phase2/customer-assistant worktree"
 entity: copilot.config.get_model
 ---
 
@@ -26,10 +26,14 @@ the agent, keeping secrets out of business modules and tests.
   the request rate limiter.
 - `store_today` provides the store date; module execution makes one real model
   call for a credential check.
+- `get_vector_client` reads `PINECONE_API_KEY`. `get_pinecone_index` opens the
+  configured `PINECONE_INDEX`. Run `uv run python -m copilot.config pinecone`
+  for a read-only check that reports index dimensions and vector count.
 
-Citations: `../../../copilot/config.py:12`, `../../../copilot/config.py:17`,
-`../../../copilot/config.py:23`, `../../../copilot/config.py:66`,
-`../../../TECH-REQUIREMENTS.md:16`, `../../../TECH-REQUIREMENTS.md:17`.
+Citations: `../../../copilot/config.py:15`, `../../../copilot/config.py:20`,
+`../../../copilot/config.py:26`, `../../../copilot/config.py:39`,
+`../../../copilot/config.py:44`, `../../../copilot/config.py:65`, `../../../copilot/config.py:108`,
+`../../../TECH-REQUIREMENTS-PHASE-2.md:13`, `../../../TECH-REQUIREMENTS-PHASE-2.md:14`.
 
 ## Connected to
 
@@ -55,5 +59,5 @@ Citations: `../../../copilot/config.py:12`, `../../../copilot/config.py:17`,
 ## See
 
 - Source: [copilot/config.py](../../../copilot/config.py)
-- Settings contract: [TECH-REQUIREMENTS.md](../../../TECH-REQUIREMENTS.md)
+- Settings contract: [TECH-REQUIREMENTS-PHASE-2.md](../../../TECH-REQUIREMENTS-PHASE-2.md)
 - Process: [chat-turn.md](../../processes/chat-turn.md)

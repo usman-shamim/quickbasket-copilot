@@ -3,7 +3,7 @@ type: process
 title: Chat turn
 description: Customer message through API or CLI, agent, tools, and logged reply
 status: verified
-verified: "2026-12-19; branch bonus/frontend; base 2b2ccc0"
+verified: "2026-12-22; phase2/customer-assistant worktree"
 consumes: [../objects/interfaces/http-api.md, ../objects/interfaces/terminal-cli.md, ../objects/runtime/support-agent.md]
 produces: [../objects/runtime/logs.md, ../objects/runtime/store.md]
 ---

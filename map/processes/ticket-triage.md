@@ -3,7 +3,7 @@ type: process
 title: Ticket triage
 description: Message to structured category, priority, language, and summary
 status: verified
-verified: "2026-12-19; branch bonus/frontend; base 2b2ccc0"
+verified: "2026-12-22; phase2/customer-assistant worktree"
 consumes: [../objects/runtime/ticket-triage.md, ../objects/runtime/settings.md]
 produces: [../objects/interfaces/terminal-cli.md]
 ---

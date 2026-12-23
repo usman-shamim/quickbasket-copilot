@@ -5,7 +5,7 @@ description: In-memory orders, products, refunds, and support tickets
 cluster: runtime
 universe: live
 status: verified
-verified: "2026-12-19; branch bonus/frontend; base 2b2ccc0"
+verified: "2026-12-22; phase2/customer-assistant worktree"
 entity: copilot.store.Store
 ---
 
